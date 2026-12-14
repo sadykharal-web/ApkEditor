@@ -124,12 +124,18 @@ class ApkSignerEngine(private val context: Context) {
                     val name = ze.name
                     if (ze.isDirectory || isSignatureFile(name)) continue
 
+                    val modifiedBinary = workspace.modifiedBinaryFiles[name]
                     val modifiedText = workspace.modifiedTextFiles[name]
-                    val bytes = if (modifiedText != null) {
-                        log("Applying modified XML/text patch: $name", 0.45f)
-                        modifiedText.toByteArray(StandardCharsets.UTF_8)
-                    } else {
-                        zip.getInputStream(ze).use { it.readBytes() }
+                    val bytes = when {
+                        modifiedBinary != null -> {
+                            log("Applying patched native binary: $name", 0.45f)
+                            modifiedBinary
+                        }
+                        modifiedText != null -> {
+                            log("Applying modified XML/text patch: $name", 0.45f)
+                            modifiedText.toByteArray(StandardCharsets.UTF_8)
+                        }
+                        else -> zip.getInputStream(ze).use { it.readBytes() }
                     }
 
                     val outEntry = ZipEntry(name)

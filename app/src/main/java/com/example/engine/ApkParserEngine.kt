@@ -1,13 +1,18 @@
 package com.example.engine
 
 import android.content.Context
+import android.content.Intent
+import android.content.pm.ApplicationInfo
+import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.Build
 import android.provider.OpenableColumns
 import com.example.model.ApkArchiveEntry
 import com.example.model.ApkEntryCategory
 import com.example.model.ApkManifestSummary
 import com.example.model.ApkProjectWorkspace
 import com.example.model.DexClassInfo
+import com.example.model.InstalledAppInfo
 import com.example.model.SignatureInfo
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -53,6 +58,80 @@ class ApkParserEngine(private val context: Context) {
         val localCopy = File(projectDir, "source.apk")
         sourceApk.copyTo(localCopy, overwrite = true)
         inspectApkFile(localCopy, id, "RaizanApkEditor-live.apk")
+    }
+
+    suspend fun listInstalledLauncherApps(): List<InstalledAppInfo> = withContext(Dispatchers.IO) {
+        val pm = context.packageManager
+        val launcherIntent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+        val resolved = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            pm.queryIntentActivities(launcherIntent, PackageManager.ResolveInfoFlags.of(0L))
+        } else {
+            @Suppress("DEPRECATION")
+            pm.queryIntentActivities(launcherIntent, 0)
+        }
+
+        val seenPackages = HashSet<String>()
+        val apps = ArrayList<InstalledAppInfo>()
+
+        for (ri in resolved) {
+            val activityInfo = ri.activityInfo ?: continue
+            val pkg = activityInfo.packageName ?: continue
+            if (!seenPackages.add(pkg)) continue
+
+            val appInfo = activityInfo.applicationInfo ?: continue
+            val sourceDir = appInfo.sourceDir ?: continue
+            val apkFile = File(sourceDir)
+            if (!apkFile.exists() || !apkFile.canRead()) continue
+
+            val label = ri.loadLabel(pm)?.toString()?.trim().orEmpty().ifEmpty { pkg }
+            val isSystem = (appInfo.flags and ApplicationInfo.FLAG_SYSTEM) != 0
+
+            val pkgInfo = runCatching {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    pm.getPackageInfo(pkg, PackageManager.PackageInfoFlags.of(0L))
+                } else {
+                    @Suppress("DEPRECATION")
+                    pm.getPackageInfo(pkg, 0)
+                }
+            }.getOrNull()
+
+            val verName = pkgInfo?.versionName ?: "1.0"
+            val verCode = if (pkgInfo != null) {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                    pkgInfo.longVersionCode
+                } else {
+                    @Suppress("DEPRECATION")
+                    pkgInfo.versionCode.toLong()
+                }
+            } else {
+                1L
+            }
+
+            apps.add(
+                InstalledAppInfo(
+                    appName = label,
+                    packageName = pkg,
+                    versionName = verName,
+                    versionCode = verCode,
+                    apkPath = sourceDir,
+                    apkSizeBytes = apkFile.length(),
+                    isSystemApp = isSystem
+                )
+            )
+        }
+
+        apps.sortedWith(compareBy<InstalledAppInfo> { it.isSystemApp }.thenBy { it.appName.lowercase() })
+    }
+
+    suspend fun importInstalledAppApk(app: InstalledAppInfo): ApkProjectWorkspace = withContext(Dispatchers.IO) {
+        val sourceApk = File(app.apkPath)
+        require(sourceApk.exists() && sourceApk.canRead()) { "Cannot read APK for ${app.appName}" }
+        val id = UUID.randomUUID().toString().take(8)
+        val projectDir = File(workspacesDir, id).apply { mkdirs() }
+        val targetApk = File(projectDir, "source.apk")
+        sourceApk.copyTo(targetApk, overwrite = true)
+        val safeName = app.appName.replace(Regex("[^a-zA-Z0-9._-]"), "_")
+        inspectApkFile(targetApk, id, "$safeName.apk")
     }
 
     suspend fun inspectApkFile(apkFile: File, workspaceId: String, displayName: String): ApkProjectWorkspace =
@@ -197,6 +276,16 @@ class ApkParserEngine(private val context: Context) {
                         append("|\n")
                     }
                 }
+            }
+        }
+
+    suspend fun readEntryBytes(workspace: ApkProjectWorkspace, entryPath: String): ByteArray =
+        withContext(Dispatchers.IO) {
+            workspace.modifiedBinaryFiles[entryPath]?.let { return@withContext it }
+            val apkFile = File(workspace.sourcePath)
+            ZipFile(apkFile).use { zip ->
+                val ze = zip.getEntry(entryPath) ?: return@withContext ByteArray(0)
+                zip.getInputStream(ze).use { it.readBytes() }
             }
         }
 

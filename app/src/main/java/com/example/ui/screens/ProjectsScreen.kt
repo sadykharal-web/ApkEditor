@@ -63,9 +63,10 @@ fun ProjectsScreen(
     recentWorkspaces: List<ApkProjectWorkspace>,
     isLoading: Boolean,
     onOpenApkClick: () -> Unit,
-    onInspectSelfClick: () -> Unit,
+    onSelectInstalledClick: () -> Unit,
     onSelectWorkspace: (ApkProjectWorkspace) -> Unit,
     onNavigateExplorer: () -> Unit,
+    onNavigateAiEditor: () -> Unit,
     onNavigateXml: () -> Unit,
     onNavigateSmali: () -> Unit,
     onNavigateTools: () -> Unit,
@@ -81,7 +82,7 @@ fun ProjectsScreen(
             HeroWorkbenchCard(
                 isLoading = isLoading,
                 onOpenApkClick = onOpenApkClick,
-                onInspectSelfClick = onInspectSelfClick
+                onSelectInstalledClick = onSelectInstalledClick
             )
         }
 
@@ -99,6 +100,7 @@ fun ProjectsScreen(
             item {
                 QuickActionsGrid(
                     onNavigateExplorer = onNavigateExplorer,
+                    onNavigateAiEditor = onNavigateAiEditor,
                     onNavigateXml = onNavigateXml,
                     onNavigateSmali = onNavigateSmali,
                     onNavigateTools = onNavigateTools
@@ -175,7 +177,7 @@ fun ProjectsScreen(
 private fun HeroWorkbenchCard(
     isLoading: Boolean,
     onOpenApkClick: () -> Unit,
-    onInspectSelfClick: () -> Unit
+    onSelectInstalledClick: () -> Unit
 ) {
     ElevatedCard(
         modifier = Modifier
@@ -269,17 +271,17 @@ private fun HeroWorkbenchCard(
                     }
 
                     OutlinedButton(
-                        onClick = onInspectSelfClick,
+                        onClick = onSelectInstalledClick,
                         enabled = !isLoading,
                         modifier = Modifier
                             .weight(1f)
                             .height(48.dp)
-                            .testTag("inspect_live_apk_button"),
+                            .testTag("select_installed_apk_button"),
                         colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.White)
                     ) {
                         Icon(AppIcons.Android, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text("Inspect Live APK", maxLines = 1)
+                        Text("Installed Apps", maxLines = 1)
                     }
                 }
             }
@@ -423,6 +425,7 @@ private fun StatPill(label: String, value: String, modifier: Modifier = Modifier
 @Composable
 private fun QuickActionsGrid(
     onNavigateExplorer: () -> Unit,
+    onNavigateAiEditor: () -> Unit,
     onNavigateXml: () -> Unit,
     onNavigateSmali: () -> Unit,
     onNavigateTools: () -> Unit
@@ -436,6 +439,16 @@ private fun QuickActionsGrid(
         Text(
             text = "Workbench Modules",
             style = MaterialTheme.typography.titleMedium
+        )
+        ToolTile(
+            title = "AI Inspector & Auto-Editor",
+            subtitle = "Find flaws, review suggestions & auto-patch XML/Smali",
+            icon = AppIcons.AutoAwesome,
+            accent = MaterialTheme.colorScheme.primary,
+            onClick = onNavigateAiEditor,
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("tile_ai_editor")
         )
         Row(
             modifier = Modifier.fillMaxWidth(),

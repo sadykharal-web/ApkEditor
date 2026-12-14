@@ -3,6 +3,7 @@ package com.example
 import com.example.engine.Asn1DerBuilder
 import com.example.engine.BinaryXmlDecoder
 import com.example.engine.DexFileParser
+import com.example.engine.ElfSoInspector
 import com.example.engine.SmaliDebuggerEngine
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -82,5 +83,37 @@ class ApkEngineUnitTest {
         val parser = DexFileParser("classes.dex", ByteArray(32))
         assertFalse(parser.isValidDex)
         assertTrue(parser.indexClasses().isEmpty())
+    }
+
+    @Test
+    fun `elf so inspector parses ELF64 header and patches hex and strings`() {
+        // Minimal 64-byte ELF64 LE shared object header + ASCII payload
+        val bytes = ByteArray(96)
+        bytes[0] = 0x7F
+        bytes[1] = 'E'.code.toByte()
+        bytes[2] = 'L'.code.toByte()
+        bytes[3] = 'F'.code.toByte()
+        bytes[4] = 2 // ELF64
+        bytes[5] = 1 // Little Endian
+        bytes[16] = 3 // ET_DYN
+        bytes[18] = 0xB7.toByte() // AArch64
+
+        val strBytes = "RaizanNative".toByteArray()
+        System.arraycopy(strBytes, 0, bytes, 64, strBytes.size)
+
+        val info = ElfSoInspector.parse(bytes)
+        assertTrue(info.isValidElf)
+        assertEquals("ELF64", info.elfClass)
+        assertEquals("ARM64 (AArch64)", info.machineAbi)
+        assertTrue(info.strings.any { it.value == "RaizanNative" && it.offset == 64 })
+
+        val hexPatched = ElfSoInspector.applyHexPatch(bytes, "0x40", "41 42 43").getOrThrow().first
+        assertEquals('A'.code.toByte(), hexPatched[64])
+        assertEquals('B'.code.toByte(), hexPatched[65])
+        assertEquals('C'.code.toByte(), hexPatched[66])
+
+        val strPatched = ElfSoInspector.applyStringPatch(bytes, 64, 12, "Modded").getOrThrow().first
+        assertEquals("Modded", String(strPatched, 64, 6))
+        assertEquals(0.toByte(), strPatched[70])
     }
 }

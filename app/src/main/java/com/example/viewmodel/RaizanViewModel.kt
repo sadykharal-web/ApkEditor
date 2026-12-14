@@ -3,23 +3,35 @@ package com.example.viewmodel
 import android.app.Application
 import android.content.Intent
 import android.net.Uri
+import android.util.Log
 import androidx.core.content.FileProvider
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.EditorSettings
 import com.example.data.SettingsRepository
 import com.example.engine.AabConverterEngine
+import com.example.engine.AiApkEditorEngine
 import com.example.engine.ApkParserEngine
 import com.example.engine.ApkSignerEngine
 import com.example.engine.BinaryXmlDecoder
+import com.example.engine.ElfSoInspector
 import com.example.engine.SmaliDebuggerEngine
+import com.example.model.AiEditResult
+import com.example.model.AiEditTargetType
+import com.example.model.AiEditUiState
+import com.example.model.AiInspectUiState
+import com.example.model.AiPatchChange
 import com.example.model.ApkProjectWorkspace
 import com.example.model.DebuggerState
 import com.example.model.DexClassInfo
+import com.example.model.InstalledAppInfo
 import com.example.model.KeystoreProfile
 import com.example.model.PipelineState
+import com.example.model.SoEditorState
 import com.example.model.ThemeMode
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -37,6 +49,7 @@ class RaizanViewModel(application: Application) : AndroidViewModel(application) 
     private val apkParser = ApkParserEngine(application)
     private val signerEngine = ApkSignerEngine(application)
     private val aabEngine = AabConverterEngine(application)
+    private val aiEngine = AiApkEditorEngine()
 
     val settings: StateFlow<EditorSettings> = settingsRepo.settingsFlow
         .stateIn(viewModelScope, SharingStarted.Eagerly, EditorSettings())
@@ -74,6 +87,9 @@ class RaizanViewModel(application: Application) : AndroidViewModel(application) 
     private val _hexPreview = MutableStateFlow<Pair<String, String>?>(null)
     val hexPreview: StateFlow<Pair<String, String>?> = _hexPreview.asStateFlow()
 
+    private val _soEditorState = MutableStateFlow<SoEditorState?>(null)
+    val soEditorState: StateFlow<SoEditorState?> = _soEditorState.asStateFlow()
+
     private val _selectedDexClass = MutableStateFlow<DexClassInfo?>(null)
     val selectedDexClass: StateFlow<DexClassInfo?> = _selectedDexClass.asStateFlow()
 
@@ -100,6 +116,21 @@ class RaizanViewModel(application: Application) : AndroidViewModel(application) 
 
     private val _snackbarMessage = MutableStateFlow<String?>(null)
     val snackbarMessage: StateFlow<String?> = _snackbarMessage.asStateFlow()
+
+    private val _installedApps = MutableStateFlow<List<InstalledAppInfo>>(emptyList())
+    val installedApps: StateFlow<List<InstalledAppInfo>> = _installedApps.asStateFlow()
+
+    private val _isLoadingInstalledApps = MutableStateFlow(false)
+    val isLoadingInstalledApps: StateFlow<Boolean> = _isLoadingInstalledApps.asStateFlow()
+
+    private val _showInstalledAppsDialog = MutableStateFlow(false)
+    val showInstalledAppsDialog: StateFlow<Boolean> = _showInstalledAppsDialog.asStateFlow()
+
+    private val _aiInspectState = MutableStateFlow<AiInspectUiState>(AiInspectUiState.Idle)
+    val aiInspectState: StateFlow<AiInspectUiState> = _aiInspectState.asStateFlow()
+
+    private val _aiEditState = MutableStateFlow<AiEditUiState>(AiEditUiState.Idle)
+    val aiEditState: StateFlow<AiEditUiState> = _aiEditState.asStateFlow()
 
     init {
         viewModelScope.launch {
@@ -163,10 +194,46 @@ class RaizanViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
+    fun openInstalledAppsPicker() {
+        _showInstalledAppsDialog.value = true
+        viewModelScope.launch {
+            _isLoadingInstalledApps.value = true
+            try {
+                _installedApps.value = apkParser.listInstalledLauncherApps()
+            } catch (e: Exception) {
+                showMessage("Failed to list installed apps: ${e.message}")
+            } finally {
+                _isLoadingInstalledApps.value = false
+            }
+        }
+    }
+
+    fun dismissInstalledAppsPicker() {
+        _showInstalledAppsDialog.value = false
+    }
+
+    fun selectInstalledApp(app: InstalledAppInfo) {
+        _showInstalledAppsDialog.value = false
+        viewModelScope.launch {
+            _isLoadingApk.value = true
+            try {
+                val project = apkParser.importInstalledAppApk(app)
+                activateWorkspace(project)
+                showMessage("Loaded ${app.appName} (${project.entries.size} entries)")
+            } catch (e: Exception) {
+                showMessage("Cannot extract ${app.appName}: ${e.message}")
+            } finally {
+                _isLoadingApk.value = false
+            }
+        }
+    }
+
     fun activateWorkspace(project: ApkProjectWorkspace) {
         _workspace.value = project
         _recentWorkspaces.value = (listOf(project) + _recentWorkspaces.value.filter { it.id != project.id }).take(5)
         _pipelineState.value = PipelineState.Idle
+        _aiInspectState.value = AiInspectUiState.Idle
+        _aiEditState.value = AiEditUiState.Idle
         openXmlEntry("AndroidManifest.xml")
 
         val firstClass = project.dexClasses.firstOrNull()
@@ -260,6 +327,105 @@ class RaizanViewModel(application: Application) : AndroidViewModel(application) 
 
     fun dismissHexPreview() {
         _hexPreview.value = null
+    }
+
+    fun openSoEditor(entryPath: String) {
+        val current = _workspace.value ?: return
+        viewModelScope.launch {
+            val bytes = apkParser.readEntryBytes(current, entryPath)
+            val elfInfo = withContext(Dispatchers.Default) { ElfSoInspector.parse(bytes) }
+            _soEditorState.value = SoEditorState(
+                entryPath = entryPath,
+                originalBytes = bytes,
+                currentBytes = bytes,
+                elfInfo = elfInfo
+            )
+        }
+    }
+
+    fun setSoPageOffset(offset: Int) {
+        val state = _soEditorState.value ?: return
+        val maxStart = maxOf(0, state.currentBytes.size - 16)
+        val aligned = (offset.coerceIn(0, maxStart) / 16) * 16
+        _soEditorState.value = state.copy(pageOffset = aligned)
+    }
+
+    fun patchSoHex(offsetHex: String, hexBytes: String) {
+        val state = _soEditorState.value ?: return
+        ElfSoInspector.applyHexPatch(state.currentBytes, offsetHex, hexBytes)
+            .onSuccess { (updatedBytes, newlyModified) ->
+                val newElf = ElfSoInspector.parse(updatedBytes)
+                val firstOff = newlyModified.minOrNull() ?: state.pageOffset
+                val alignedPage = ((firstOff / 512) * 512).coerceAtLeast(0)
+                _soEditorState.value = state.copy(
+                    currentBytes = updatedBytes,
+                    elfInfo = newElf,
+                    modifiedOffsets = state.modifiedOffsets + newlyModified,
+                    undoStack = (state.undoStack + listOf(state.currentBytes)).takeLast(20),
+                    pageOffset = alignedPage
+                )
+                showMessage("Patched ${newlyModified.size} byte(s) at $offsetHex")
+            }
+            .onFailure { err ->
+                showMessage(err.message ?: "Invalid hex patch")
+            }
+    }
+
+    fun patchSoString(offset: Int, maxSlotBytes: Int, newText: String) {
+        val state = _soEditorState.value ?: return
+        ElfSoInspector.applyStringPatch(state.currentBytes, offset, maxSlotBytes, newText)
+            .onSuccess { (updatedBytes, newlyModified) ->
+                val newElf = ElfSoInspector.parse(updatedBytes)
+                _soEditorState.value = state.copy(
+                    currentBytes = updatedBytes,
+                    elfInfo = newElf,
+                    modifiedOffsets = state.modifiedOffsets + newlyModified,
+                    undoStack = (state.undoStack + listOf(state.currentBytes)).takeLast(20),
+                    pageOffset = ((offset / 512) * 512).coerceAtLeast(0)
+                )
+                showMessage("Patched string at 0x${offset.toString(16)}")
+            }
+            .onFailure { err ->
+                showMessage(err.message ?: "String patch failed")
+            }
+    }
+
+    fun undoSoPatch() {
+        val state = _soEditorState.value ?: return
+        if (state.undoStack.isEmpty()) return
+        val prev = state.undoStack.last()
+        val newElf = ElfSoInspector.parse(prev)
+        _soEditorState.value = state.copy(
+            currentBytes = prev,
+            elfInfo = newElf,
+            undoStack = state.undoStack.dropLast(1)
+        )
+    }
+
+    fun saveSoPatch() {
+        val current = _workspace.value ?: return
+        val state = _soEditorState.value ?: return
+        val updatedBinaries = current.modifiedBinaryFiles.toMutableMap().apply {
+            put(state.entryPath, state.currentBytes)
+        }
+        val updatedEntries = current.entries.map {
+            if (it.path == state.entryPath) {
+                it.copy(isModified = true, uncompressedSize = state.currentBytes.size.toLong())
+            } else {
+                it
+            }
+        }
+        _workspace.value = current.copy(
+            entries = updatedEntries,
+            modifiedBinaryFiles = updatedBinaries,
+            lastOpenedMs = System.currentTimeMillis()
+        )
+        _soEditorState.value = null
+        showMessage("Staged native patch for ${state.entryPath.substringAfterLast('/')}")
+    }
+
+    fun closeSoEditor() {
+        _soEditorState.value = null
     }
 
     fun selectDexClass(classInfo: DexClassInfo) {
@@ -481,6 +647,249 @@ class RaizanViewModel(application: Application) : AndroidViewModel(application) 
 
     fun resetPipeline() {
         _pipelineState.value = PipelineState.Idle
+    }
+
+    fun inspectApkWithAi(focusArea: String) {
+        val ws = _workspace.value ?: return
+        viewModelScope.launch {
+            _aiInspectState.value = AiInspectUiState.Loading("Preparing APK snapshot...")
+            try {
+                val manifestXml = apkParser.readEntryAsText(ws, "AndroidManifest.xml")
+                val report = aiEngine.inspectWorkspace(
+                    workspace = ws,
+                    manifestXml = manifestXml,
+                    activeXmlPath = _selectedXmlPath.value,
+                    activeXmlContent = _xmlContent.value,
+                    activeDexClass = _selectedDexClass.value,
+                    activeSmaliSource = _smaliSource.value,
+                    focusArea = focusArea,
+                    onStatusUpdate = { status ->
+                        _aiInspectState.value = AiInspectUiState.Loading(status)
+                    }
+                )
+                _aiInspectState.value = AiInspectUiState.Success(report)
+                showMessage("AI inspection ready: ${report.flaws.size} flaws, ${report.suggestions.size} suggestions")
+            } catch (e: TimeoutCancellationException) {
+                Log.e("RaizanAi", "AI inspection timed out", e)
+                _aiInspectState.value = AiInspectUiState.Error(
+                    "AI inspection timed out after fallback attempt. Please try again."
+                )
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.e("RaizanAi", "AI inspection failed", e)
+                _aiInspectState.value = AiInspectUiState.Error(
+                    e.localizedMessage ?: "AI inspection failed."
+                )
+            }
+        }
+    }
+
+    fun applyAiEditRequest(userRequest: String) {
+        val ws = _workspace.value ?: return
+        val trimmed = userRequest.trim()
+        if (trimmed.isEmpty()) return
+
+        viewModelScope.launch {
+            _aiEditState.value = AiEditUiState.Loading("Analyzing request & workspace files...")
+            try {
+                val manifestXml = apkParser.readEntryAsText(ws, "AndroidManifest.xml")
+                val activeClass = _selectedDexClass.value
+                val activeMethod = activeClass?.methods?.getOrNull(_selectedMethodIndex.value)
+                val activeSmaliKey = if (activeClass != null && activeMethod != null) {
+                    "${activeClass.descriptor}->${activeMethod.name}"
+                } else {
+                    null
+                }
+
+                val bundle = aiEngine.generateRequestedEdits(
+                    userRequest = trimmed,
+                    workspace = ws,
+                    manifestXml = manifestXml,
+                    activeXmlPath = _selectedXmlPath.value,
+                    activeXmlContent = _xmlContent.value,
+                    activeSmaliKey = activeSmaliKey,
+                    activeSmaliSource = _smaliSource.value,
+                    onStatusUpdate = { status ->
+                        _aiEditState.value = AiEditUiState.Loading(status)
+                    }
+                )
+
+                var updatedWs = _workspace.value ?: ws
+                val textMap = updatedWs.modifiedTextFiles.toMutableMap()
+                val smaliMap = updatedWs.modifiedSmaliMethods.toMutableMap()
+                val appliedList = mutableListOf<AiPatchChange>()
+
+                for (edit in bundle.edits) {
+                    when (edit.targetType) {
+                        AiEditTargetType.XML -> {
+                            val before = apkParser.readEntryAsText(updatedWs, edit.targetPath)
+                            val xmlErr = validateXml(edit.updatedContent)
+                            if (xmlErr == null) {
+                                textMap[edit.targetPath] = edit.updatedContent
+                                if (edit.targetPath == _selectedXmlPath.value) {
+                                    _xmlContent.value = edit.updatedContent
+                                    _xmlOriginalContent.value = edit.updatedContent
+                                    _xmlValidationError.value = null
+                                }
+                                appliedList.add(
+                                    AiPatchChange(
+                                        targetType = AiEditTargetType.XML,
+                                        targetPath = edit.targetPath,
+                                        summary = edit.summary,
+                                        beforeContent = before,
+                                        afterContent = edit.updatedContent,
+                                        applied = true
+                                    )
+                                )
+                            } else {
+                                appliedList.add(
+                                    AiPatchChange(
+                                        targetType = AiEditTargetType.XML,
+                                        targetPath = edit.targetPath,
+                                        summary = edit.summary,
+                                        beforeContent = before,
+                                        afterContent = edit.updatedContent,
+                                        applied = false,
+                                        errorNote = "Skipped invalid XML: $xmlErr"
+                                    )
+                                )
+                            }
+                        }
+
+                        AiEditTargetType.SMALI -> {
+                            val before = smaliMap[edit.targetPath] ?: _smaliSource.value
+                            smaliMap[edit.targetPath] = edit.updatedContent
+                            if (edit.targetPath == activeSmaliKey) {
+                                _smaliSource.value = edit.updatedContent
+                                _debuggerState.value = SmaliDebuggerEngine.initialize(
+                                    edit.updatedContent.lines(),
+                                    _debuggerState.value.breakpoints
+                                )
+                            }
+                            appliedList.add(
+                                AiPatchChange(
+                                    targetType = AiEditTargetType.SMALI,
+                                    targetPath = edit.targetPath,
+                                    summary = edit.summary,
+                                    beforeContent = before,
+                                    afterContent = edit.updatedContent,
+                                    applied = true
+                                )
+                            )
+                        }
+                    }
+                }
+
+                val patchedXmlPaths = appliedList
+                    .filter { it.applied && it.targetType == AiEditTargetType.XML }
+                    .map { it.targetPath }
+                    .toSet()
+
+                val nextEntries = updatedWs.entries.map { entry ->
+                    if (entry.path in patchedXmlPaths) entry.copy(isModified = true) else entry
+                }
+                val newManifestSummary = textMap["AndroidManifest.xml"]?.let {
+                    BinaryXmlDecoder.extractManifestSummary(it)
+                } ?: updatedWs.manifestSummary
+
+                updatedWs = updatedWs.copy(
+                    entries = nextEntries,
+                    modifiedTextFiles = textMap,
+                    modifiedSmaliMethods = smaliMap,
+                    manifestSummary = newManifestSummary,
+                    lastOpenedMs = System.currentTimeMillis()
+                )
+                _workspace.value = updatedWs
+
+                val appliedCount = appliedList.count { it.applied }
+                _aiEditState.value = AiEditUiState.Success(
+                    AiEditResult(
+                        requestPrompt = trimmed,
+                        explanation = bundle.explanation,
+                        canApplyAutomatically = bundle.canApplyAutomatically,
+                        appliedChanges = appliedList,
+                        postNotes = bundle.postNotes
+                    )
+                )
+                if (appliedCount > 0) {
+                    showMessage("AI staged $appliedCount modification(s) in workspace")
+                }
+            } catch (e: TimeoutCancellationException) {
+                Log.e("RaizanAi", "AI edit request timed out", e)
+                _aiEditState.value = AiEditUiState.Error(
+                    "AI edit timed out after fallback attempt. Please try again."
+                )
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.e("RaizanAi", "AI edit failed", e)
+                _aiEditState.value = AiEditUiState.Error(
+                    e.localizedMessage ?: "AI edit request failed."
+                )
+            }
+        }
+    }
+
+    fun revertAiPatch(change: AiPatchChange) {
+        val ws = _workspace.value ?: return
+        when (change.targetType) {
+            AiEditTargetType.XML -> {
+                val textMap = ws.modifiedTextFiles.toMutableMap()
+                textMap[change.targetPath] = change.beforeContent
+                if (change.targetPath == _selectedXmlPath.value) {
+                    _xmlContent.value = change.beforeContent
+                    _xmlOriginalContent.value = change.beforeContent
+                    _xmlValidationError.value = validateXml(change.beforeContent)
+                }
+                val nextManifest = if (change.targetPath == "AndroidManifest.xml") {
+                    BinaryXmlDecoder.extractManifestSummary(change.beforeContent)
+                } else {
+                    ws.manifestSummary
+                }
+                _workspace.value = ws.copy(
+                    modifiedTextFiles = textMap,
+                    manifestSummary = nextManifest,
+                    lastOpenedMs = System.currentTimeMillis()
+                )
+            }
+
+            AiEditTargetType.SMALI -> {
+                val smaliMap = ws.modifiedSmaliMethods.toMutableMap()
+                smaliMap[change.targetPath] = change.beforeContent
+                val activeClass = _selectedDexClass.value
+                val activeMethod = activeClass?.methods?.getOrNull(_selectedMethodIndex.value)
+                val activeKey = if (activeClass != null && activeMethod != null) {
+                    "${activeClass.descriptor}->${activeMethod.name}"
+                } else null
+                if (change.targetPath == activeKey) {
+                    _smaliSource.value = change.beforeContent
+                    _debuggerState.value = SmaliDebuggerEngine.initialize(
+                        change.beforeContent.lines(),
+                        _debuggerState.value.breakpoints
+                    )
+                }
+                _workspace.value = ws.copy(
+                    modifiedSmaliMethods = smaliMap,
+                    lastOpenedMs = System.currentTimeMillis()
+                )
+            }
+        }
+
+        val currentEditState = _aiEditState.value
+        if (currentEditState is AiEditUiState.Success) {
+            val updatedChanges = currentEditState.result.appliedChanges.map {
+                if (it.targetPath == change.targetPath && it.afterContent == change.afterContent) {
+                    it.copy(applied = false, errorNote = "Reverted to previous version")
+                } else {
+                    it
+                }
+            }
+            _aiEditState.value = AiEditUiState.Success(
+                currentEditState.result.copy(appliedChanges = updatedChanges)
+            )
+        }
+        showMessage("Reverted AI patch for ${change.targetPath}")
     }
 
     private fun validateXml(xml: String): String? {

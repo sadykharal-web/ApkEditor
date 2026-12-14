@@ -56,6 +56,7 @@ fun ExplorerScreen(
     hexPreview: Pair<String, String>?,
     onOpenXml: (String) -> Unit,
     onOpenDex: () -> Unit,
+    onOpenSoEditor: (String) -> Unit,
     onOpenHexPreview: (String) -> Unit,
     onDismissHexPreview: () -> Unit,
     modifier: Modifier = Modifier
@@ -119,7 +120,7 @@ fun ExplorerScreen(
 
         Spacer(modifier = Modifier.height(6.dp))
         Text(
-            text = "${filteredEntries.size} of ${workspace.entries.size} entries • Tap XML to edit, DEX to debug, binary for HEX",
+            text = "${filteredEntries.size} of ${workspace.entries.size} entries • Tap XML to edit, DEX to debug, .SO for ELF/Hex editor",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier
@@ -142,6 +143,7 @@ fun ExplorerScreen(
                         when {
                             entry.isTextReadable -> onOpenXml(entry.path)
                             entry.isDex -> onOpenDex()
+                            entry.isSo -> onOpenSoEditor(entry.path)
                             else -> onOpenHexPreview(entry.path)
                         }
                     }
@@ -233,6 +235,19 @@ private fun ArchiveEntryRow(entry: ApkArchiveEntry, onClick: () -> Unit) {
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
+            }
+            if (entry.isSo && !entry.isModified) {
+                Surface(
+                    color = MaterialTheme.colorScheme.primaryContainer,
+                    shape = RoundedCornerShape(4.dp)
+                ) {
+                    Text(
+                        text = "EDIT .SO",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                    )
+                }
             }
             if (entry.isModified) {
                 Surface(

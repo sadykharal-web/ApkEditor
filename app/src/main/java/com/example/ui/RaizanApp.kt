@@ -46,7 +46,10 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.example.model.ThemeMode
 import com.example.ui.components.AppIcons
+import com.example.ui.components.InstalledAppsDialog
 import com.example.ui.components.SettingsDialog
+import com.example.ui.components.SoEditorDialog
+import com.example.ui.screens.AiEditorScreen
 import com.example.ui.screens.ExplorerScreen
 import com.example.ui.screens.ProjectsScreen
 import com.example.ui.screens.SmaliDebuggerScreen
@@ -57,6 +60,7 @@ import com.example.viewmodel.RaizanViewModel
 object RaizanRoutes {
     const val PROJECTS = "projects"
     const val EXPLORER = "explorer"
+    const val AI_EDITOR = "ai_editor"
     const val XML_EDITOR = "xml_editor"
     const val SMALI_DEBUGGER = "smali_debugger"
     const val TOOLS = "tools"
@@ -90,6 +94,7 @@ fun RaizanApp(
     val canUndoXml by viewModel.canUndoXml.collectAsStateWithLifecycle()
     val canRedoXml by viewModel.canRedoXml.collectAsStateWithLifecycle()
     val hexPreview by viewModel.hexPreview.collectAsStateWithLifecycle()
+    val soEditorState by viewModel.soEditorState.collectAsStateWithLifecycle()
     val selectedDexClass by viewModel.selectedDexClass.collectAsStateWithLifecycle()
     val selectedMethodIndex by viewModel.selectedMethodIndex.collectAsStateWithLifecycle()
     val smaliSource by viewModel.smaliSource.collectAsStateWithLifecycle()
@@ -99,6 +104,11 @@ fun RaizanApp(
     val selectedKeystoreId by viewModel.selectedKeystoreId.collectAsStateWithLifecycle()
     val pipelineState by viewModel.pipelineState.collectAsStateWithLifecycle()
     val snackbarMessage by viewModel.snackbarMessage.collectAsStateWithLifecycle()
+    val installedApps by viewModel.installedApps.collectAsStateWithLifecycle()
+    val isLoadingInstalledApps by viewModel.isLoadingInstalledApps.collectAsStateWithLifecycle()
+    val showInstalledAppsDialog by viewModel.showInstalledAppsDialog.collectAsStateWithLifecycle()
+    val aiInspectState by viewModel.aiInspectState.collectAsStateWithLifecycle()
+    val aiEditState by viewModel.aiEditState.collectAsStateWithLifecycle()
 
     var showSettings by remember { mutableStateOf(false) }
     var pendingExportPath by remember { mutableStateOf<String?>(null) }
@@ -133,11 +143,12 @@ fun RaizanApp(
 
     val navItems = remember {
         listOf(
-            NavItem(RaizanRoutes.PROJECTS, "Projects", Icons.Filled.Home, Icons.Outlined.Home),
+            NavItem(RaizanRoutes.PROJECTS, "Home", Icons.Filled.Home, Icons.Outlined.Home),
+            NavItem(RaizanRoutes.AI_EDITOR, "AI", AppIcons.AutoAwesome, AppIcons.AutoAwesome),
             NavItem(RaizanRoutes.EXPLORER, "Explore", AppIcons.Memory, AppIcons.Memory),
             NavItem(RaizanRoutes.XML_EDITOR, "XML", AppIcons.Code, AppIcons.Code),
             NavItem(RaizanRoutes.SMALI_DEBUGGER, "Smali", AppIcons.BugReport, AppIcons.BugReport),
-            NavItem(RaizanRoutes.TOOLS, "Sign/AAB", AppIcons.Transform, AppIcons.Transform)
+            NavItem(RaizanRoutes.TOOLS, "Build", AppIcons.Transform, AppIcons.Transform)
         )
     }
 
@@ -178,6 +189,12 @@ fun RaizanApp(
                         }
                     },
                     actions = {
+                        IconButton(
+                            onClick = { viewModel.openInstalledAppsPicker() },
+                            modifier = Modifier.testTag("topbar_installed_apps")
+                        ) {
+                            Icon(AppIcons.Android, contentDescription = "Select installed app APK")
+                        }
                         IconButton(
                             onClick = {
                                 openApkLauncher.launch(
@@ -281,11 +298,29 @@ fun RaizanApp(
                                         )
                                     )
                                 },
-                                onInspectSelfClick = { viewModel.inspectSelfApk() },
+                                onSelectInstalledClick = { viewModel.openInstalledAppsPicker() },
                                 onSelectWorkspace = { viewModel.activateWorkspace(it) },
                                 onNavigateExplorer = { navigateTo(RaizanRoutes.EXPLORER) },
+                                onNavigateAiEditor = { navigateTo(RaizanRoutes.AI_EDITOR) },
                                 onNavigateXml = { navigateTo(RaizanRoutes.XML_EDITOR) },
                                 onNavigateSmali = { navigateTo(RaizanRoutes.SMALI_DEBUGGER) },
+                                onNavigateTools = { navigateTo(RaizanRoutes.TOOLS) }
+                            )
+                        }
+
+                        composable(RaizanRoutes.AI_EDITOR) {
+                            AiEditorScreen(
+                                workspace = workspace,
+                                inspectState = aiInspectState,
+                                editState = aiEditState,
+                                onInspectApk = { focus -> viewModel.inspectApkWithAi(focus) },
+                                onApplyEditRequest = { req -> viewModel.applyAiEditRequest(req) },
+                                onRevertPatch = { change -> viewModel.revertAiPatch(change) },
+                                onOpenXmlTarget = { path ->
+                                    viewModel.openXmlEntry(path)
+                                    navigateTo(RaizanRoutes.XML_EDITOR)
+                                },
+                                onOpenSmaliTarget = { navigateTo(RaizanRoutes.SMALI_DEBUGGER) },
                                 onNavigateTools = { navigateTo(RaizanRoutes.TOOLS) }
                             )
                         }
@@ -299,6 +334,7 @@ fun RaizanApp(
                                     navigateTo(RaizanRoutes.XML_EDITOR)
                                 },
                                 onOpenDex = { navigateTo(RaizanRoutes.SMALI_DEBUGGER) },
+                                onOpenSoEditor = { viewModel.openSoEditor(it) },
                                 onOpenHexPreview = { viewModel.openHexPreview(it) },
                                 onDismissHexPreview = { viewModel.dismissHexPreview() }
                             )
@@ -378,6 +414,28 @@ fun RaizanApp(
             onSetShowLineNumbers = { viewModel.setShowLineNumbers(it) },
             onSetAutoSign = { viewModel.setAutoSign(it) },
             onDismiss = { showSettings = false }
+        )
+    }
+
+    val activeSoState = soEditorState
+    if (activeSoState != null) {
+        SoEditorDialog(
+            state = activeSoState,
+            onSetPageOffset = { viewModel.setSoPageOffset(it) },
+            onApplyHexPatch = { offsetHex, hexBytes -> viewModel.patchSoHex(offsetHex, hexBytes) },
+            onApplyStringPatch = { offset, maxSlot, text -> viewModel.patchSoString(offset, maxSlot, text) },
+            onUndo = { viewModel.undoSoPatch() },
+            onSavePatch = { viewModel.saveSoPatch() },
+            onDismiss = { viewModel.closeSoEditor() }
+        )
+    }
+
+    if (showInstalledAppsDialog) {
+        InstalledAppsDialog(
+            apps = installedApps,
+            isLoading = isLoadingInstalledApps,
+            onSelectApp = { viewModel.selectInstalledApp(it) },
+            onDismiss = { viewModel.dismissInstalledAppsPicker() }
         )
     }
 }

@@ -97,9 +97,13 @@ class AabConverterEngine(private val context: Context) {
                     }
 
                     if (mappedPath != null) {
-                        val modified = workspace.modifiedTextFiles[name]
-                        val bytes = modified?.toByteArray(StandardCharsets.UTF_8)
-                            ?: zip.getInputStream(ze).use { it.readBytes() }
+                        val modifiedBinary = workspace.modifiedBinaryFiles[name]
+                        val modifiedText = workspace.modifiedTextFiles[name]
+                        val bytes = when {
+                            modifiedBinary != null -> modifiedBinary
+                            modifiedText != null -> modifiedText.toByteArray(StandardCharsets.UTF_8)
+                            else -> zip.getInputStream(ze).use { it.readBytes() }
+                        }
                         writeEntry(zos, mappedPath, bytes, manifestDigests)
                     }
                 }

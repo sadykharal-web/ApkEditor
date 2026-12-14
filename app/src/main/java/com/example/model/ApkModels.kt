@@ -35,6 +35,9 @@ data class ApkArchiveEntry(
     val isDex: Boolean
         get() = path.endsWith(".dex", ignoreCase = true)
 
+    val isSo: Boolean
+        get() = path.endsWith(".so", ignoreCase = true)
+
     val isTextReadable: Boolean
         get() = isXmlLike ||
             path.endsWith(".txt", ignoreCase = true) ||
@@ -135,10 +138,11 @@ data class ApkProjectWorkspace(
     val signatureInfo: SignatureInfo,
     val modifiedTextFiles: Map<String, String> = emptyMap(),
     val modifiedSmaliMethods: Map<String, String> = emptyMap(),
+    val modifiedBinaryFiles: Map<String, ByteArray> = emptyMap(),
     val lastOpenedMs: Long = System.currentTimeMillis()
 ) {
     val modifiedCount: Int
-        get() = modifiedTextFiles.size + modifiedSmaliMethods.size
+        get() = modifiedTextFiles.size + modifiedSmaliMethods.size + modifiedBinaryFiles.size
 }
 
 data class KeystoreProfile(
@@ -193,3 +197,135 @@ sealed interface PipelineState {
         val logs: List<String>
     ) : PipelineState
 }
+
+data class ElfSectionInfo(
+    val name: String,
+    val typeLabel: String,
+    val offset: Long,
+    val size: Long,
+    val virtualAddress: Long
+)
+
+data class ElfStringEntry(
+    val offset: Int,
+    val value: String,
+    val maxSlotBytes: Int
+)
+
+data class ElfHeaderInfo(
+    val isValidElf: Boolean,
+    val elfClass: String,
+    val endianness: String,
+    val machineAbi: String,
+    val elfType: String,
+    val entryPointHex: String,
+    val sectionCount: Int,
+    val programHeaderCount: Int,
+    val sections: List<ElfSectionInfo>,
+    val strings: List<ElfStringEntry>
+)
+
+data class SoEditorState(
+    val entryPath: String,
+    val originalBytes: ByteArray,
+    val currentBytes: ByteArray,
+    val elfInfo: ElfHeaderInfo,
+    val modifiedOffsets: Set<Int> = emptySet(),
+    val undoStack: List<ByteArray> = emptyList(),
+    val pageOffset: Int = 0
+) {
+    val isDirty: Boolean
+        get() = !originalBytes.contentEquals(currentBytes)
+}
+
+data class InstalledAppInfo(
+    val appName: String,
+    val packageName: String,
+    val versionName: String,
+    val versionCode: Long,
+    val apkPath: String,
+    val apkSizeBytes: Long,
+    val isSystemApp: Boolean
+)
+
+enum class FlawSeverity { CRITICAL, HIGH, MEDIUM, LOW }
+
+enum class FlawCategory {
+    SECURITY,
+    MANIFEST,
+    COMPATIBILITY,
+    PERFORMANCE,
+    PLAY_POLICY,
+    CODE_SMALI
+}
+
+data class AiApkFlaw(
+    val id: String,
+    val title: String,
+    val severity: FlawSeverity,
+    val category: FlawCategory,
+    val location: String,
+    val description: String,
+    val fixPrompt: String
+)
+
+enum class SuggestionImpact { HIGH, MEDIUM, LOW }
+
+data class AiImprovementSuggestion(
+    val title: String,
+    val impact: SuggestionImpact,
+    val description: String,
+    val actionPrompt: String
+)
+
+data class AiInspectionReport(
+    val workspaceId: String,
+    val appName: String,
+    val overallScore: Int,
+    val summary: String,
+    val flaws: List<AiApkFlaw>,
+    val suggestions: List<AiImprovementSuggestion>,
+    val analyzedAtMs: Long = System.currentTimeMillis()
+)
+
+enum class AiEditTargetType { XML, SMALI }
+
+data class AiProposedEdit(
+    val targetType: AiEditTargetType,
+    val targetPath: String,
+    val summary: String,
+    val updatedContent: String
+)
+
+data class AiPatchChange(
+    val targetType: AiEditTargetType,
+    val targetPath: String,
+    val summary: String,
+    val beforeContent: String,
+    val afterContent: String,
+    val applied: Boolean,
+    val errorNote: String? = null
+)
+
+data class AiEditResult(
+    val requestPrompt: String,
+    val explanation: String,
+    val canApplyAutomatically: Boolean,
+    val appliedChanges: List<AiPatchChange>,
+    val postNotes: String
+)
+
+sealed interface AiInspectUiState {
+    data object Idle : AiInspectUiState
+    data class Loading(val status: String) : AiInspectUiState
+    data class Success(val report: AiInspectionReport) : AiInspectUiState
+    data class Error(val message: String) : AiInspectUiState
+}
+
+sealed interface AiEditUiState {
+    data object Idle : AiEditUiState
+    data class Loading(val status: String) : AiEditUiState
+    data class Success(val result: AiEditResult) : AiEditUiState
+    data class Error(val message: String) : AiEditUiState
+}
+
