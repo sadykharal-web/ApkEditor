@@ -26,16 +26,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Android
-import androidx.compose.material.icons.filled.BugReport
-import androidx.compose.material.icons.filled.Code
-import androidx.compose.material.icons.filled.FolderOpen
-import androidx.compose.material.icons.filled.Memory
-import androidx.compose.material.icons.filled.Security
-import androidx.compose.material.icons.filled.Shield
-import androidx.compose.material.icons.filled.Transform
-import androidx.compose.material.icons.filled.VerifiedUser
-import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -63,6 +53,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.model.ApkProjectWorkspace
+import com.example.ui.components.AppIcons
 import com.example.ui.theme.JetBrainsMonoFamily
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -271,7 +262,7 @@ private fun HeroWorkbenchCard(
                                 color = MaterialTheme.colorScheme.onPrimary
                             )
                         } else {
-                            Icon(Icons.Filled.FolderOpen, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Icon(AppIcons.FolderOpen, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(modifier = Modifier.width(6.dp))
                             Text("Open .APK", maxLines = 1)
                         }
@@ -286,7 +277,7 @@ private fun HeroWorkbenchCard(
                             .testTag("inspect_live_apk_button"),
                         colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.White)
                     ) {
-                        Icon(Icons.Filled.Android, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Icon(AppIcons.Android, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(6.dp))
                         Text("Inspect Live APK", maxLines = 1)
                     }
@@ -349,7 +340,7 @@ private fun ActiveWorkspaceSummaryCard(
                         horizontalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
                         Icon(
-                            imageVector = if (workspace.signatureInfo.isSigned) Icons.Filled.VerifiedUser else Icons.Filled.Shield,
+                            imageVector = if (workspace.signatureInfo.isSigned) AppIcons.VerifiedUser else AppIcons.Shield,
                             contentDescription = "Signature status",
                             modifier = Modifier.size(14.dp),
                             tint = if (workspace.signatureInfo.isSigned) {
@@ -453,7 +444,7 @@ private fun QuickActionsGrid(
             ToolTile(
                 title = "Decompile",
                 subtitle = "Archive & HEX",
-                icon = Icons.Filled.Memory,
+                icon = AppIcons.Memory,
                 accent = MaterialTheme.colorScheme.primary,
                 onClick = onNavigateExplorer,
                 modifier = Modifier
@@ -463,7 +454,7 @@ private fun QuickActionsGrid(
             ToolTile(
                 title = "XML Editor",
                 subtitle = "AXML & Manifest",
-                icon = Icons.Filled.Code,
+                icon = AppIcons.Code,
                 accent = MaterialTheme.colorScheme.secondary,
                 onClick = onNavigateXml,
                 modifier = Modifier
@@ -478,7 +469,7 @@ private fun QuickActionsGrid(
             ToolTile(
                 title = "Smali Debug",
                 subtitle = "Step & Registers",
-                icon = Icons.Filled.BugReport,
+                icon = AppIcons.BugReport,
                 accent = MaterialTheme.colorScheme.tertiary,
                 onClick = onNavigateSmali,
                 modifier = Modifier
@@ -488,7 +479,7 @@ private fun QuickActionsGrid(
             ToolTile(
                 title = "Sign & AAB",
                 subtitle = "RSA-2048 & Bundle",
-                icon = Icons.Filled.Transform,
+                icon = AppIcons.Transform,
                 accent = MaterialTheme.colorScheme.primary,
                 onClick = onNavigateTools,
                 modifier = Modifier
@@ -559,7 +550,7 @@ private fun ManifestSnapshotCard(workspace: ApkProjectWorkspace) {
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Icon(Icons.Filled.Security, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
+                Icon(AppIcons.Security, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
                 Text(
                     text = "Decoded Manifest Components",
                     style = MaterialTheme.typography.titleMedium
@@ -580,7 +571,7 @@ private fun ManifestSnapshotCard(workspace: ApkProjectWorkspace) {
                         AssistChip(
                             onClick = {},
                             label = { Text(act.substringAfterLast('.'), style = MaterialTheme.typography.labelSmall) },
-                            leadingIcon = { Icon(Icons.Outlined.Description, contentDescription = null, modifier = Modifier.size(14.dp)) }
+                            leadingIcon = { Icon(AppIcons.Description, contentDescription = null, modifier = Modifier.size(14.dp)) }
                         )
                     }
                 }

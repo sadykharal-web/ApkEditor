@@ -26,13 +26,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.BugReport
-import androidx.compose.material.icons.filled.Code
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.filled.Save
-import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
@@ -60,6 +56,7 @@ import androidx.compose.ui.unit.sp
 import com.example.model.ApkProjectWorkspace
 import com.example.model.DebuggerState
 import com.example.model.DexClassInfo
+import com.example.ui.components.AppIcons
 import com.example.ui.components.SyntaxHighlighter
 import com.example.ui.theme.JetBrainsMonoFamily
 import com.example.ui.theme.LocalSyntaxColors
@@ -149,7 +146,7 @@ fun SmaliDebuggerScreen(
                         modifier = Modifier.testTag("smali_edit_toggle_button")
                     ) {
                         Icon(
-                            imageVector = if (isEditMode) Icons.Filled.BugReport else Icons.Filled.Edit,
+                            imageVector = if (isEditMode) AppIcons.BugReport else Icons.Filled.Edit,
                             contentDescription = if (isEditMode) "Switch to Debugger" else "Edit Smali"
                         )
                     }
@@ -161,7 +158,7 @@ fun SmaliDebuggerScreen(
                                 .height(36.dp)
                                 .testTag("smali_save_button")
                         ) {
-                            Icon(Icons.Filled.Save, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Icon(AppIcons.Save, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(modifier = Modifier.width(4.dp))
                             Text("Patch", style = MaterialTheme.typography.labelLarge)
                         }
@@ -222,7 +219,7 @@ fun SmaliDebuggerScreen(
                                     modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    Icon(Icons.Filled.SkipNext, contentDescription = "Step", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
+                                    Icon(AppIcons.SkipNext, contentDescription = "Step", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
                                     Spacer(modifier = Modifier.width(4.dp))
                                     Text("Step", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onPrimaryContainer)
                                 }
@@ -444,7 +441,7 @@ fun SmaliDebuggerScreen(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
-                                Icon(Icons.Filled.Code, contentDescription = null, modifier = Modifier.size(16.dp), tint = MaterialTheme.colorScheme.primary)
+                                Icon(AppIcons.Code, contentDescription = null, modifier = Modifier.size(16.dp), tint = MaterialTheme.colorScheme.primary)
                                 Column {
                                     Text(cls.simpleName, style = MaterialTheme.typography.labelLarge)
                                     Text(

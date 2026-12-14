@@ -19,13 +19,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.Download
-import androidx.compose.material.icons.filled.Error
-import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.Share
-import androidx.compose.material.icons.filled.Shield
-import androidx.compose.material.icons.filled.Transform
-import androidx.compose.material.icons.filled.VerifiedUser
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -58,6 +52,7 @@ import androidx.compose.ui.unit.sp
 import com.example.model.ApkProjectWorkspace
 import com.example.model.KeystoreProfile
 import com.example.model.PipelineState
+import com.example.ui.components.AppIcons
 import com.example.ui.theme.JetBrainsMonoFamily
 
 @Composable
@@ -149,7 +144,7 @@ fun ToolsScreen(
                         .height(50.dp)
                         .testTag("rebuild_and_sign_button")
                 ) {
-                    Icon(Icons.Filled.VerifiedUser, contentDescription = null, modifier = Modifier.size(20.dp))
+                    Icon(AppIcons.VerifiedUser, contentDescription = null, modifier = Modifier.size(20.dp))
                     Spacer(modifier = Modifier.width(8.dp))
                     Text("Rebuild & Re-Sign APK (${workspace.modifiedCount} patches)")
                 }
@@ -173,7 +168,7 @@ fun ToolsScreen(
                         .height(50.dp)
                         .testTag("convert_apk_to_aab_button")
                 ) {
-                    Icon(Icons.Filled.Transform, contentDescription = null, modifier = Modifier.size(20.dp))
+                    Icon(AppIcons.Transform, contentDescription = null, modifier = Modifier.size(20.dp))
                     Spacer(modifier = Modifier.width(8.dp))
                     Text("Convert APK to .AAB Bundle")
                 }
@@ -217,7 +212,7 @@ private fun SignatureAuditCard(workspace: ApkProjectWorkspace) {
         Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Icon(
-                    imageVector = if (sig.isSigned) Icons.Filled.VerifiedUser else Icons.Filled.Shield,
+                    imageVector = if (sig.isSigned) AppIcons.VerifiedUser else AppIcons.Shield,
                     contentDescription = null,
                     tint = if (sig.isSigned) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.tertiary
                 )
@@ -263,7 +258,7 @@ private fun KeystoreSelectorCard(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Icon(Icons.Filled.Key, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                    Icon(AppIcons.Key, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                     Text("Signing Keystore (.p12)", style = MaterialTheme.typography.titleMedium)
                 }
                 OutlinedButton(
@@ -408,7 +403,7 @@ private fun PipelineStatusCard(
                                 .height(48.dp)
                                 .testTag("export_output_button")
                         ) {
-                            Icon(Icons.Filled.Download, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Icon(AppIcons.Download, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(modifier = Modifier.width(6.dp))
                             Text("Save File")
                         }
@@ -428,7 +423,7 @@ private fun PipelineStatusCard(
 
                 is PipelineState.Error -> {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Icon(Icons.Filled.Error, contentDescription = null, tint = MaterialTheme.colorScheme.error)
+                        Icon(AppIcons.Error, contentDescription = null, tint = MaterialTheme.colorScheme.error)
                         Text(state.message, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.error)
                     }
                     if (state.logs.isNotEmpty()) LogBox(state.logs)

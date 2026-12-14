@@ -22,14 +22,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Code
-import androidx.compose.material.icons.filled.DeveloperBoard
-import androidx.compose.material.icons.filled.FolderZip
-import androidx.compose.material.icons.filled.Image
-import androidx.compose.material.icons.filled.Memory
 import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.VerifiedUser
-import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -54,6 +47,7 @@ import androidx.compose.ui.unit.sp
 import com.example.model.ApkArchiveEntry
 import com.example.model.ApkEntryCategory
 import com.example.model.ApkProjectWorkspace
+import com.example.ui.components.AppIcons
 import com.example.ui.theme.JetBrainsMonoFamily
 
 @Composable
@@ -197,12 +191,12 @@ fun ExplorerScreen(
 @Composable
 private fun ArchiveEntryRow(entry: ApkArchiveEntry, onClick: () -> Unit) {
     val icon = when (entry.category) {
-        ApkEntryCategory.MANIFEST, ApkEntryCategory.XML -> Icons.Filled.Code
-        ApkEntryCategory.DEX -> Icons.Filled.Memory
-        ApkEntryCategory.NATIVE -> Icons.Filled.DeveloperBoard
-        ApkEntryCategory.SIGNATURE -> Icons.Filled.VerifiedUser
-        ApkEntryCategory.RESOURCES -> Icons.Filled.Image
-        else -> Icons.Outlined.Description
+        ApkEntryCategory.MANIFEST, ApkEntryCategory.XML -> AppIcons.Code
+        ApkEntryCategory.DEX -> AppIcons.Memory
+        ApkEntryCategory.NATIVE -> AppIcons.DeveloperBoard
+        ApkEntryCategory.SIGNATURE -> AppIcons.VerifiedUser
+        ApkEntryCategory.RESOURCES -> AppIcons.ImageIcon
+        else -> AppIcons.Description
     }
     val tint = when (entry.category) {
         ApkEntryCategory.MANIFEST -> MaterialTheme.colorScheme.secondary
@@ -274,7 +268,7 @@ fun EmptyWorkbenchState(
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             Icon(
-                imageVector = Icons.Filled.FolderZip,
+                imageVector = AppIcons.FolderZip,
                 contentDescription = null,
                 modifier = Modifier.size(56.dp),
                 tint = MaterialTheme.colorScheme.primary

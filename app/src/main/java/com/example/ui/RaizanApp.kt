@@ -10,20 +10,9 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.BugReport
-import androidx.compose.material.icons.filled.Code
-import androidx.compose.material.icons.filled.DarkMode
-import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.Home
-import androidx.compose.material.icons.filled.LightMode
-import androidx.compose.material.icons.filled.Memory
 import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material.icons.filled.Transform
-import androidx.compose.material.icons.outlined.BugReport
-import androidx.compose.material.icons.outlined.Code
 import androidx.compose.material.icons.outlined.Home
-import androidx.compose.material.icons.outlined.Memory
-import androidx.compose.material.icons.outlined.Transform
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -56,6 +45,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.example.model.ThemeMode
+import com.example.ui.components.AppIcons
 import com.example.ui.components.SettingsDialog
 import com.example.ui.screens.ExplorerScreen
 import com.example.ui.screens.ProjectsScreen
@@ -144,10 +134,10 @@ fun RaizanApp(
     val navItems = remember {
         listOf(
             NavItem(RaizanRoutes.PROJECTS, "Projects", Icons.Filled.Home, Icons.Outlined.Home),
-            NavItem(RaizanRoutes.EXPLORER, "Explore", Icons.Filled.Memory, Icons.Outlined.Memory),
-            NavItem(RaizanRoutes.XML_EDITOR, "XML", Icons.Filled.Code, Icons.Outlined.Code),
-            NavItem(RaizanRoutes.SMALI_DEBUGGER, "Smali", Icons.Filled.BugReport, Icons.Outlined.BugReport),
-            NavItem(RaizanRoutes.TOOLS, "Sign/AAB", Icons.Filled.Transform, Icons.Outlined.Transform)
+            NavItem(RaizanRoutes.EXPLORER, "Explore", AppIcons.Memory, AppIcons.Memory),
+            NavItem(RaizanRoutes.XML_EDITOR, "XML", AppIcons.Code, AppIcons.Code),
+            NavItem(RaizanRoutes.SMALI_DEBUGGER, "Smali", AppIcons.BugReport, AppIcons.BugReport),
+            NavItem(RaizanRoutes.TOOLS, "Sign/AAB", AppIcons.Transform, AppIcons.Transform)
         )
     }
 
@@ -200,7 +190,7 @@ fun RaizanApp(
                             },
                             modifier = Modifier.testTag("topbar_open_apk")
                         ) {
-                            Icon(Icons.Filled.FolderOpen, contentDescription = "Open APK file")
+                            Icon(AppIcons.FolderOpen, contentDescription = "Open APK file")
                         }
                         IconButton(
                             onClick = {
@@ -210,7 +200,7 @@ fun RaizanApp(
                             modifier = Modifier.testTag("topbar_theme_toggle")
                         ) {
                             Icon(
-                                imageVector = if (isDarkActive) Icons.Filled.LightMode else Icons.Filled.DarkMode,
+                                imageVector = if (isDarkActive) AppIcons.LightMode else AppIcons.DarkMode,
                                 contentDescription = "Toggle Dark or Light Mode"
                             )
                         }

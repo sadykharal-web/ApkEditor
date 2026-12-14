@@ -23,14 +23,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.Redo
-import androidx.compose.material.icons.automirrored.filled.Undo
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material.icons.filled.Error
-import androidx.compose.material.icons.filled.FindReplace
-import androidx.compose.material.icons.filled.Save
-import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -56,6 +50,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.model.ApkProjectWorkspace
+import com.example.ui.components.AppIcons
 import com.example.ui.components.SyntaxHighlighter
 import com.example.ui.theme.JetBrainsMonoFamily
 import com.example.ui.theme.LocalSyntaxColors
@@ -151,27 +146,27 @@ fun XmlEditorScreen(
                             enabled = canUndo,
                             modifier = Modifier.testTag("xml_undo_button")
                         ) {
-                            Icon(Icons.AutoMirrored.Filled.Undo, contentDescription = "Undo")
+                            Icon(AppIcons.Undo, contentDescription = "Undo")
                         }
                         IconButton(
                             onClick = onRedo,
                             enabled = canRedo,
                             modifier = Modifier.testTag("xml_redo_button")
                         ) {
-                            Icon(Icons.AutoMirrored.Filled.Redo, contentDescription = "Redo")
+                            Icon(AppIcons.Redo, contentDescription = "Redo")
                         }
                         IconButton(
                             onClick = { showFindBar = !showFindBar },
                             modifier = Modifier.testTag("xml_find_button")
                         ) {
-                            Icon(Icons.Filled.FindReplace, contentDescription = "Find and Replace")
+                            Icon(AppIcons.FindReplace, contentDescription = "Find and Replace")
                         }
                         IconButton(
                             onClick = { isEditMode = !isEditMode },
                             modifier = Modifier.testTag("xml_toggle_mode_button")
                         ) {
                             Icon(
-                                imageVector = if (isEditMode) Icons.Filled.Visibility else Icons.Filled.Edit,
+                                imageVector = if (isEditMode) AppIcons.Visibility else Icons.Filled.Edit,
                                 contentDescription = if (isEditMode) "Highlight Preview" else "Edit Raw XML"
                             )
                         }
@@ -192,7 +187,7 @@ fun XmlEditorScreen(
                         modifier = Modifier.weight(1f)
                     ) {
                         Icon(
-                            imageVector = if (validationError == null) Icons.Filled.CheckCircle else Icons.Filled.Error,
+                            imageVector = if (validationError == null) Icons.Filled.CheckCircle else AppIcons.Error,
                             contentDescription = "XML syntax status",
                             tint = if (validationError == null) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.error,
                             modifier = Modifier.size(16.dp)
@@ -213,7 +208,7 @@ fun XmlEditorScreen(
                             .height(36.dp)
                             .testTag("xml_save_patch_button")
                     ) {
-                        Icon(Icons.Filled.Save, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Icon(AppIcons.Save, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(if (isDirty) "Stage Patch" else "Staged", style = MaterialTheme.typography.labelLarge)
                     }
