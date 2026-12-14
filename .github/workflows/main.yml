@@ -31,3 +31,7 @@ jobs:
           name: app-debug-apk
           path: app/build/outputs/apk/debug/app-debug.apk
           
+- name: Prepare Gradles & Debug Keystore
+  run: |
+    chmod +x gradlew
+    base64 -d debug.keystore.base64 > debug.keystore
