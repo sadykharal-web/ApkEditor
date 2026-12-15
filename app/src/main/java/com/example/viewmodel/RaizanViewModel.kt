@@ -16,6 +16,7 @@ import com.example.engine.ApkSignerEngine
 import com.example.engine.BinaryXmlDecoder
 import com.example.engine.ElfSoInspector
 import com.example.engine.SmaliDebuggerEngine
+import com.example.model.AabInspectionInfo
 import com.example.model.AiEditResult
 import com.example.model.AiEditTargetType
 import com.example.model.AiEditUiState
@@ -132,6 +133,12 @@ class RaizanViewModel(application: Application) : AndroidViewModel(application) 
 
     private val _aiEditState = MutableStateFlow<AiEditUiState>(AiEditUiState.Idle)
     val aiEditState: StateFlow<AiEditUiState> = _aiEditState.asStateFlow()
+
+    private val _selectedAabInfo = MutableStateFlow<AabInspectionInfo?>(null)
+    val selectedAabInfo: StateFlow<AabInspectionInfo?> = _selectedAabInfo.asStateFlow()
+
+    private val _isLoadingAab = MutableStateFlow(false)
+    val isLoadingAab: StateFlow<Boolean> = _isLoadingAab.asStateFlow()
 
     init {
         viewModelScope.launch {
@@ -607,6 +614,74 @@ class RaizanViewModel(application: Application) : AndroidViewModel(application) 
                     message = e.message ?: "AAB conversion failed",
                     logs = liveLogs
                 )
+            }
+        }
+    }
+
+    fun importAabForConversion(uri: Uri) {
+        viewModelScope.launch {
+            _isLoadingAab.value = true
+            try {
+                val info = aabEngine.inspectAabFromUri(uri)
+                _selectedAabInfo.value = info
+                _pipelineState.value = PipelineState.Idle
+                showMessage("Loaded AAB: ${info.fileName} (${info.modules.size} module(s))")
+            } catch (e: Exception) {
+                showMessage("Failed to inspect AAB: ${e.message ?: "Invalid bundle"}")
+            } finally {
+                _isLoadingAab.value = false
+            }
+        }
+    }
+
+    fun convertSelectedAabToApk(selectedAbiFilter: String?, signApk: Boolean) {
+        val aabInfo = _selectedAabInfo.value ?: return
+        val profile = _keystores.value.firstOrNull { it.id == _selectedKeystoreId.value }
+        viewModelScope.launch {
+            val liveLogs = mutableListOf<String>()
+            _pipelineState.value = PipelineState.Running("Converting AAB to APK...", 0.05f, emptyList())
+            try {
+                val (outApk, _) = aabEngine.convertAabToApk(
+                    aabInfo = aabInfo,
+                    selectedAbiFilter = selectedAbiFilter,
+                    signApk = signApk,
+                    signingProfile = profile
+                ) { msg, p ->
+                    liveLogs.add(msg)
+                    _pipelineState.value = PipelineState.Running(msg, p, liveLogs.toList())
+                }
+                val abiLabel = selectedAbiFilter ?: "Universal"
+                _pipelineState.value = PipelineState.Success(
+                    title = "AAB Converted to APK ($abiLabel)",
+                    outputPath = outApk.absolutePath,
+                    fileName = outApk.name,
+                    outputSizeBytes = outApk.length(),
+                    summary = "Generated ${outApk.name} (${outApk.length() / 1024} KB)${if (signApk) " • Signed RSA-2048" else ""}",
+                    logs = liveLogs
+                )
+            } catch (e: Exception) {
+                _pipelineState.value = PipelineState.Error(
+                    message = e.message ?: "AAB to APK conversion failed",
+                    logs = liveLogs
+                )
+            }
+        }
+    }
+
+    fun loadApkFileIntoWorkspace(filePath: String, displayName: String) {
+        viewModelScope.launch {
+            _isLoadingApk.value = true
+            try {
+                val src = File(filePath)
+                require(src.exists()) { "APK file not found." }
+                val id = java.util.UUID.randomUUID().toString().take(8)
+                val ws = apkParser.inspectApkFile(src, id, displayName)
+                activateWorkspace(ws)
+                showMessage("Opened $displayName in workbench")
+            } catch (e: Exception) {
+                showMessage("Unable to open APK: ${e.message}")
+            } finally {
+                _isLoadingApk.value = false
             }
         }
     }

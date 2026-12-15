@@ -49,6 +49,11 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilterChip
+import com.example.model.AabInspectionInfo
 import com.example.model.ApkProjectWorkspace
 import com.example.model.KeystoreProfile
 import com.example.model.PipelineState
@@ -61,27 +66,25 @@ fun ToolsScreen(
     keystores: List<KeystoreProfile>,
     selectedKeystoreId: String,
     pipelineState: PipelineState,
+    selectedAabInfo: AabInspectionInfo?,
+    isLoadingAab: Boolean,
     onSelectKeystore: (String) -> Unit,
     onCreateKeystore: (alias: String, cn: String, org: String, country: String, years: Int, pass: String) -> Unit,
     onSignApk: () -> Unit,
     onConvertToAab: (signBundle: Boolean) -> Unit,
+    onPickAabFile: () -> Unit,
+    onConvertAabToApk: (abiFilter: String?, signApk: Boolean) -> Unit,
+    onOpenApkInWorkbench: (outputPath: String, fileName: String) -> Unit,
     onExportFile: (outputPath: String, suggestedName: String) -> Unit,
     onShareFile: (outputPath: String) -> Unit,
     onResetPipeline: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    if (workspace == null) {
-        EmptyWorkbenchState(
-            title = "Signer & AAB Converter",
-            subtitle = "Load an APK first to verify certificates, re-sign with RSA-2048, or convert to an Android App Bundle (.aab).",
-            modifier = modifier
-        )
-        return
-    }
-
-    var selectedTab by remember { mutableIntStateOf(0) } // 0 = Signer, 1 = AAB Converter
+    var selectedTab by remember { mutableIntStateOf(0) } // 0 = Signer, 1 = APK->AAB, 2 = AAB->APK
     var showCreateKeystoreDialog by remember { mutableStateOf(false) }
     var signBundle by remember { mutableStateOf(true) }
+    var signConvertedApk by remember { mutableStateOf(true) }
+    var selectedAbiFilter by remember { mutableStateOf<String?>(null) }
 
     LazyColumn(
         modifier = modifier.fillMaxSize(),
@@ -101,10 +104,10 @@ fun ToolsScreen(
                         selectedTab = 0
                         onResetPipeline()
                     },
-                    shape = SegmentedButtonDefaults.itemShape(index = 0, count = 2),
+                    shape = SegmentedButtonDefaults.itemShape(index = 0, count = 3),
                     modifier = Modifier.testTag("tab_apk_signer")
                 ) {
-                    Text("APK Signer")
+                    Text("Sign APK", maxLines = 1)
                 }
                 SegmentedButton(
                     selected = selectedTab == 1,
@@ -112,65 +115,141 @@ fun ToolsScreen(
                         selectedTab = 1
                         onResetPipeline()
                     },
-                    shape = SegmentedButtonDefaults.itemShape(index = 1, count = 2),
+                    shape = SegmentedButtonDefaults.itemShape(index = 1, count = 3),
                     modifier = Modifier.testTag("tab_aab_converter")
                 ) {
-                    Text("APK to AAB")
+                    Text("APK → AAB", maxLines = 1)
+                }
+                SegmentedButton(
+                    selected = selectedTab == 2,
+                    onClick = {
+                        selectedTab = 2
+                        onResetPipeline()
+                    },
+                    shape = SegmentedButtonDefaults.itemShape(index = 2, count = 3),
+                    modifier = Modifier.testTag("tab_aab_to_apk")
+                ) {
+                    Text("AAB → APK", maxLines = 1)
                 }
             }
         }
 
-        if (selectedTab == 0) {
-            item {
-                SignatureAuditCard(workspace = workspace)
-            }
+        when (selectedTab) {
+            0 -> {
+                if (workspace == null) {
+                    item {
+                        EmptyWorkbenchState(
+                            title = "APK Signer",
+                            subtitle = "Load an APK first to inspect signatures and re-sign with RSA-2048."
+                        )
+                    }
+                } else {
+                    item {
+                        SignatureAuditCard(workspace = workspace)
+                    }
 
-            item {
-                KeystoreSelectorCard(
-                    keystores = keystores,
-                    selectedId = selectedKeystoreId,
-                    onSelect = onSelectKeystore,
-                    onOpenCreateDialog = { showCreateKeystoreDialog = true }
-                )
-            }
+                    item {
+                        KeystoreSelectorCard(
+                            keystores = keystores,
+                            selectedId = selectedKeystoreId,
+                            onSelect = onSelectKeystore,
+                            onOpenCreateDialog = { showCreateKeystoreDialog = true }
+                        )
+                    }
 
-            item {
-                Button(
-                    onClick = onSignApk,
-                    enabled = pipelineState !is PipelineState.Running,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .widthIn(max = 720.dp)
-                        .height(50.dp)
-                        .testTag("rebuild_and_sign_button")
-                ) {
-                    Icon(AppIcons.VerifiedUser, contentDescription = null, modifier = Modifier.size(20.dp))
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text("Rebuild & Re-Sign APK (${workspace.modifiedCount} patches)")
+                    item {
+                        Button(
+                            onClick = onSignApk,
+                            enabled = pipelineState !is PipelineState.Running,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .widthIn(max = 720.dp)
+                                .height(50.dp)
+                                .testTag("rebuild_and_sign_button")
+                        ) {
+                            Icon(AppIcons.VerifiedUser, contentDescription = null, modifier = Modifier.size(20.dp))
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text("Rebuild & Re-Sign APK (${workspace.modifiedCount} patches)")
+                        }
+                    }
                 }
             }
-        } else {
-            item {
-                AabMappingPreviewCard(
-                    workspace = workspace,
-                    signBundle = signBundle,
-                    onToggleSignBundle = { signBundle = it }
-                )
+
+            1 -> {
+                if (workspace == null) {
+                    item {
+                        EmptyWorkbenchState(
+                            title = "APK to AAB Converter",
+                            subtitle = "Load an APK first to package it into an Android App Bundle (.aab)."
+                        )
+                    }
+                } else {
+                    item {
+                        AabMappingPreviewCard(
+                            workspace = workspace,
+                            signBundle = signBundle,
+                            onToggleSignBundle = { signBundle = it }
+                        )
+                    }
+
+                    item {
+                        Button(
+                            onClick = { onConvertToAab(signBundle) },
+                            enabled = pipelineState !is PipelineState.Running,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .widthIn(max = 720.dp)
+                                .height(50.dp)
+                                .testTag("convert_apk_to_aab_button")
+                        ) {
+                            Icon(AppIcons.Transform, contentDescription = null, modifier = Modifier.size(20.dp))
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text("Convert APK to .AAB Bundle")
+                        }
+                    }
+                }
             }
 
-            item {
-                Button(
-                    onClick = { onConvertToAab(signBundle) },
-                    enabled = pipelineState !is PipelineState.Running,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .widthIn(max = 720.dp)
-                        .height(50.dp)
-                        .testTag("convert_apk_to_aab_button")
-                ) {
-                    Icon(AppIcons.Transform, contentDescription = null, modifier = Modifier.size(20.dp))
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text("Convert APK to .AAB Bundle")
+            else -> {
+                item {
+                    AabToApkSourceCard(
+                        aabInfo = selectedAabInfo,
+                        isLoading = isLoadingAab,
+                        selectedAbiFilter = selectedAbiFilter,
+                        signApk = signConvertedApk,
+                        onPickAabFile = onPickAabFile,
+                        onSelectAbiFilter = { selectedAbiFilter = it },
+                        onToggleSignApk = { signConvertedApk = it }
+                    )
+                }
+
+                if (selectedAabInfo != null && signConvertedApk) {
+                    item {
+                        KeystoreSelectorCard(
+                            keystores = keystores,
+                            selectedId = selectedKeystoreId,
+                            onSelect = onSelectKeystore,
+                            onOpenCreateDialog = { showCreateKeystoreDialog = true }
+                        )
+                    }
+                }
+
+                if (selectedAabInfo != null) {
+                    item {
+                        Button(
+                            onClick = { onConvertAabToApk(selectedAbiFilter, signConvertedApk) },
+                            enabled = pipelineState !is PipelineState.Running,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .widthIn(max = 720.dp)
+                                .height(50.dp)
+                                .testTag("convert_aab_to_apk_button")
+                        ) {
+                            Icon(AppIcons.Transform, contentDescription = null, modifier = Modifier.size(20.dp))
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text("Convert .AAB to .APK")
+                        }
+                    }
                 }
             }
         }
@@ -180,7 +259,8 @@ fun ToolsScreen(
                 PipelineStatusCard(
                     state = pipelineState,
                     onExportFile = onExportFile,
-                    onShareFile = onShareFile
+                    onShareFile = onShareFile,
+                    onOpenApkInWorkbench = onOpenApkInWorkbench
                 )
             }
         }
@@ -365,11 +445,121 @@ private fun MappingRow(path: String, summary: String) {
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun AabToApkSourceCard(
+    aabInfo: AabInspectionInfo?,
+    isLoading: Boolean,
+    selectedAbiFilter: String?,
+    signApk: Boolean,
+    onPickAabFile: () -> Unit,
+    onSelectAbiFilter: (String?) -> Unit,
+    onToggleSignApk: (Boolean) -> Unit
+) {
+    Card(
+        modifier = Modifier
+            .fillMaxWidth()
+            .widthIn(max = 720.dp)
+            .border(1.dp, MaterialTheme.colorScheme.outline, MaterialTheme.shapes.medium),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+    ) {
+        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text("AAB to Universal APK Converter", style = MaterialTheme.typography.titleMedium)
+            Text(
+                text = "Select any Android App Bundle (.aab) file to extract its base & feature modules, repackage into an installable .apk, and sign with RSA-2048.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+
+            Button(
+                onClick = onPickAabFile,
+                enabled = !isLoading,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(48.dp)
+                    .testTag("pick_aab_button")
+            ) {
+                if (isLoading) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(18.dp),
+                        strokeWidth = 2.dp,
+                        color = MaterialTheme.colorScheme.onPrimary
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text("Inspecting .AAB...")
+                } else {
+                    Icon(AppIcons.FolderOpen, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(if (aabInfo == null) "Select .AAB File" else "Change .AAB (${aabInfo.fileName})")
+                }
+            }
+
+            if (aabInfo != null) {
+                Surface(
+                    color = MaterialTheme.colorScheme.surfaceVariant,
+                    shape = MaterialTheme.shapes.small,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        MappingRow("Bundle File", "${aabInfo.fileName} (${aabInfo.fileSizeBytes / 1024} KB)")
+                        MappingRow("Modules", aabInfo.modules.joinToString().ifEmpty { "base" })
+                        MappingRow("DEX / Resources", "${aabInfo.dexCount} DEX • ${aabInfo.resCount} res")
+                        MappingRow("Assets / Manifest", "${aabInfo.assetCount} assets • ${if (aabInfo.hasManifest) "Manifest OK" else "No Manifest"}")
+                        MappingRow("BundleConfig.pb", if (aabInfo.hasBundleConfig) "Present" else "Not found")
+                    }
+                }
+
+                if (aabInfo.nativeAbis.isNotEmpty()) {
+                    Text(
+                        text = "Native ABI Filter",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        FilterChip(
+                            selected = selectedAbiFilter == null,
+                            onClick = { onSelectAbiFilter(null) },
+                            label = { Text("Universal (All ABIs)") }
+                        )
+                        aabInfo.nativeAbis.forEach { abi ->
+                            FilterChip(
+                                selected = selectedAbiFilter == abi,
+                                onClick = { onSelectAbiFilter(abi) },
+                                label = { Text(abi) }
+                            )
+                        }
+                    }
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Sign Output .APK", style = MaterialTheme.typography.titleSmall)
+                        Text(
+                            text = "Generate SHA-256 MANIFEST.MF, CERT.SF & CERT.RSA",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Switch(checked = signApk, onCheckedChange = onToggleSignApk)
+                }
+            }
+        }
+    }
+}
+
 @Composable
 private fun PipelineStatusCard(
     state: PipelineState,
     onExportFile: (String, String) -> Unit,
-    onShareFile: (String) -> Unit
+    onShareFile: (String) -> Unit,
+    onOpenApkInWorkbench: (String, String) -> Unit
 ) {
     Card(
         modifier = Modifier
@@ -417,6 +607,19 @@ private fun PipelineStatusCard(
                             Icon(Icons.Filled.Share, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(modifier = Modifier.width(6.dp))
                             Text("Share")
+                        }
+                    }
+                    if (state.fileName.endsWith(".apk", ignoreCase = true)) {
+                        OutlinedButton(
+                            onClick = { onOpenApkInWorkbench(state.outputPath, state.fileName) },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(44.dp)
+                                .testTag("open_output_apk_button")
+                        ) {
+                            Icon(AppIcons.Android, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("Inspect & Edit Output .APK")
                         }
                     }
                 }

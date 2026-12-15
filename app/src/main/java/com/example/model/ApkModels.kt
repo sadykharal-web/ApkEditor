@@ -329,3 +329,18 @@ sealed interface AiEditUiState {
     data class Error(val message: String) : AiEditUiState
 }
 
+data class AabInspectionInfo(
+    val fileName: String,
+    val cachedPath: String,
+    val fileSizeBytes: Long,
+    val modules: List<String>,
+    val dexCount: Int,
+    val resCount: Int,
+    val nativeAbis: List<String>,
+    val assetCount: Int,
+    val hasBundleConfig: Boolean,
+    val hasManifest: Boolean,
+    val hasResourcesPb: Boolean
+)
+
+

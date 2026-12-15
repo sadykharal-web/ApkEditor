@@ -109,6 +109,8 @@ fun RaizanApp(
     val showInstalledAppsDialog by viewModel.showInstalledAppsDialog.collectAsStateWithLifecycle()
     val aiInspectState by viewModel.aiInspectState.collectAsStateWithLifecycle()
     val aiEditState by viewModel.aiEditState.collectAsStateWithLifecycle()
+    val selectedAabInfo by viewModel.selectedAabInfo.collectAsStateWithLifecycle()
+    val isLoadingAab by viewModel.isLoadingAab.collectAsStateWithLifecycle()
 
     var showSettings by remember { mutableStateOf(false) }
     var pendingExportPath by remember { mutableStateOf<String?>(null) }
@@ -128,6 +130,14 @@ fun RaizanApp(
     ) { uri ->
         if (uri != null) {
             viewModel.importApk(uri)
+        }
+    }
+
+    val openAabLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            viewModel.importAabForConversion(uri)
         }
     }
 
@@ -386,12 +396,26 @@ fun RaizanApp(
                                 keystores = keystores,
                                 selectedKeystoreId = selectedKeystoreId,
                                 pipelineState = pipelineState,
+                                selectedAabInfo = selectedAabInfo,
+                                isLoadingAab = isLoadingAab,
                                 onSelectKeystore = { viewModel.selectKeystore(it) },
                                 onCreateKeystore = { alias, cn, org, country, years, pass ->
                                     viewModel.createKeystore(alias, cn, org, country, years, pass)
                                 },
                                 onSignApk = { viewModel.signCurrentApk() },
                                 onConvertToAab = { signBundle -> viewModel.convertCurrentApkToAab(signBundle) },
+                                onPickAabFile = {
+                                    openAabLauncher.launch(
+                                        arrayOf("application/octet-stream", "*/*")
+                                    )
+                                },
+                                onConvertAabToApk = { abiFilter, signApk ->
+                                    viewModel.convertSelectedAabToApk(abiFilter, signApk)
+                                },
+                                onOpenApkInWorkbench = { path, name ->
+                                    viewModel.loadApkFileIntoWorkspace(path, name)
+                                    navigateTo(RaizanRoutes.EXPLORER)
+                                },
                                 onExportFile = { path, suggestedName ->
                                     pendingExportPath = path
                                     createExportLauncher.launch(suggestedName)
