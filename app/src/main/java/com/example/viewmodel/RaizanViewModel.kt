@@ -29,6 +29,7 @@ import com.example.model.KeystoreProfile
 import com.example.model.PipelineState
 import com.example.model.SoEditorState
 import com.example.model.ThemeMode
+import com.google.firebase.FirebaseApp
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.TimeoutCancellationException
@@ -654,6 +655,13 @@ class RaizanViewModel(application: Application) : AndroidViewModel(application) 
         viewModelScope.launch {
             _aiInspectState.value = AiInspectUiState.Loading("Preparing APK snapshot...")
             try {
+                val appCtx = getApplication<Application>()
+                if (FirebaseApp.getApps(appCtx).isEmpty() && FirebaseApp.initializeApp(appCtx) == null) {
+                    _aiInspectState.value = AiInspectUiState.Error(
+                        "Firebase is not initialized in this APK build. Make sure app/google-services.json is included when building (or generate the APK from AI Studio)."
+                    )
+                    return@launch
+                }
                 val manifestXml = apkParser.readEntryAsText(ws, "AndroidManifest.xml")
                 val report = aiEngine.inspectWorkspace(
                     workspace = ws,
@@ -693,6 +701,13 @@ class RaizanViewModel(application: Application) : AndroidViewModel(application) 
         viewModelScope.launch {
             _aiEditState.value = AiEditUiState.Loading("Analyzing request & workspace files...")
             try {
+                val appCtx = getApplication<Application>()
+                if (FirebaseApp.getApps(appCtx).isEmpty() && FirebaseApp.initializeApp(appCtx) == null) {
+                    _aiEditState.value = AiEditUiState.Error(
+                        "Firebase is not initialized in this APK build. Make sure app/google-services.json is included when building (or generate the APK from AI Studio)."
+                    )
+                    return@launch
+                }
                 val manifestXml = apkParser.readEntryAsText(ws, "AndroidManifest.xml")
                 val activeClass = _selectedDexClass.value
                 val activeMethod = activeClass?.methods?.getOrNull(_selectedMethodIndex.value)
