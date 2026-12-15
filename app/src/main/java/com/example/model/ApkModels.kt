@@ -139,6 +139,7 @@ data class ApkProjectWorkspace(
     val modifiedTextFiles: Map<String, String> = emptyMap(),
     val modifiedSmaliMethods: Map<String, String> = emptyMap(),
     val modifiedBinaryFiles: Map<String, ByteArray> = emptyMap(),
+    val isSplitBaseOnly: Boolean = false,
     val lastOpenedMs: Long = System.currentTimeMillis()
 ) {
     val modifiedCount: Int
@@ -245,7 +246,8 @@ data class InstalledAppInfo(
     val versionCode: Long,
     val apkPath: String,
     val apkSizeBytes: Long,
-    val isSystemApp: Boolean
+    val isSystemApp: Boolean,
+    val splitCount: Int = 0
 )
 
 enum class FlawSeverity { CRITICAL, HIGH, MEDIUM, LOW }

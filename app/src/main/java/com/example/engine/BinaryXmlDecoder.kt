@@ -20,11 +20,12 @@ object BinaryXmlDecoder {
     private const val CHUNK_END_TAG = 0x0103
     private const val CHUNK_TEXT = 0x0104
 
-    private val COMMON_ANDROID_ATTRS = mapOf(
+    internal val COMMON_ANDROID_ATTRS = mapOf(
         0x01010000 to "theme",
         0x01010001 to "label",
         0x01010002 to "icon",
         0x01010003 to "name",
+        0x0101000e to "enabled",
         0x0101000f to "debuggable",
         0x01010010 to "exported",
         0x0101001e to "launchMode",
@@ -42,6 +43,40 @@ object BinaryXmlDecoder {
         0x010104e3 to "roundIcon",
         0x01010573 to "compileSdkVersion"
     )
+
+    private const val ANDROID_NS = "http://schemas.android.com/apk/res/android"
+
+    private val runtimeAttrById: Map<Int, String> by lazy {
+        val map = HashMap<Int, String>()
+        COMMON_ANDROID_ATTRS.forEach { (id, name) -> map[id] = name }
+        runCatching {
+            for (field in android.R.attr::class.java.fields) {
+                if (field.type == Int::class.javaPrimitiveType) {
+                    val value = field.getInt(null)
+                    if (value in 0x01010000..0x0101FFFF && !map.containsKey(value)) {
+                        map[value] = field.name
+                    }
+                }
+            }
+        }
+        map
+    }
+
+    internal val runtimeAttrByName: Map<String, Int> by lazy {
+        val map = HashMap<String, Int>()
+        COMMON_ANDROID_ATTRS.forEach { (id, name) -> map[name] = id }
+        runCatching {
+            for (field in android.R.attr::class.java.fields) {
+                if (field.type == Int::class.javaPrimitiveType) {
+                    val value = field.getInt(null)
+                    if (value in 0x01010000..0x0101FFFF && !map.containsKey(field.name)) {
+                        map[field.name] = value
+                    }
+                }
+            }
+        }
+        map
+    }
 
     fun decode(bytes: ByteArray): String {
         if (bytes.size < 8) return String(bytes, StandardCharsets.UTF_8)
@@ -79,7 +114,8 @@ object BinaryXmlDecoder {
         sb.append("<?xml version=\"1.0\" encoding=\"utf-8\"?>\n")
 
         var indent = 0
-        var pendingNamespaces = mutableListOf<Pair<String, String>>()
+        val pendingNamespaces = mutableListOf<Pair<String, String>>()
+        var isFirstStartTag = true
 
         while (buf.position() + 8 <= minOf(bytes.size, fileSize)) {
             val chunkStart = buf.position()
@@ -127,12 +163,19 @@ object BinaryXmlDecoder {
                     buf.short // classIndex
                     buf.short // styleIndex
 
-                    val tagName = strings.getOrNull(nameIdx) ?: "tag"
+                    val tagName = strings.getOrNull(nameIdx)?.ifBlank { "tag" } ?: "tag"
                     val nsUri = if (nsIdx >= 0) strings.getOrNull(nsIdx) else null
                     val nsPrefix = if (nsUri != null) namespaces[nsUri] else null
                     val fullTag = if (!nsPrefix.isNullOrEmpty()) "$nsPrefix:$tagName" else tagName
 
                     sb.append("    ".repeat(indent)).append("<").append(fullTag)
+
+                    if (isFirstStartTag && !namespaces.containsKey(ANDROID_NS)) {
+                        // Reserve android namespace if attributes reference it without START_NAMESPACE
+                        namespaces[ANDROID_NS] = "android"
+                        pendingNamespaces.add("android" to ANDROID_NS)
+                    }
+                    isFirstStartTag = false
 
                     if (pendingNamespaces.isNotEmpty()) {
                         for ((p, u) in pendingNamespaces) {
@@ -159,7 +202,8 @@ object BinaryXmlDecoder {
                         val attrName = if (rawName.isNotEmpty()) {
                             rawName
                         } else if (attrNameIdx in resourceIds.indices) {
-                            COMMON_ANDROID_ATTRS[resourceIds[attrNameIdx]] ?: "attr_${resourceIds[attrNameIdx].toString(16)}"
+                            val resId = resourceIds[attrNameIdx]
+                            runtimeAttrById[resId] ?: "attr_${resId.toUInt().toString(16)}"
                         } else {
                             "attr_$i"
                         }
@@ -193,7 +237,7 @@ object BinaryXmlDecoder {
                     buf.position(chunkStart + chunkHeaderSize)
                     val nsIdx = buf.int
                     val nameIdx = buf.int
-                    val tagName = strings.getOrNull(nameIdx) ?: "tag"
+                    val tagName = strings.getOrNull(nameIdx)?.ifBlank { "tag" } ?: "tag"
                     val nsUri = if (nsIdx >= 0) strings.getOrNull(nsIdx) else null
                     val nsPrefix = if (nsUri != null) namespaces[nsUri] else null
                     val fullTag = if (!nsPrefix.isNullOrEmpty()) "$nsPrefix:$tagName" else tagName
@@ -288,16 +332,20 @@ object BinaryXmlDecoder {
         strings: List<String>,
         @Suppress("UNUSED_PARAMETER") typedSize: Int
     ): String {
+        if (dataType == 0x01) {
+            return if (data == 0) "@null" else "@0x${data.toUInt().toString(16).padStart(8, '0')}"
+        }
+        if (dataType == 0x02) {
+            return "?0x${data.toUInt().toString(16).padStart(8, '0')}"
+        }
         if (rawValIdx >= 0 && rawValIdx < strings.size) {
             return strings[rawValIdx]
         }
         return when (dataType) {
             0x03 -> strings.getOrNull(data).orEmpty() // TYPE_STRING
-            0x01 -> "@0x${data.toUInt().toString(16).padStart(8, '0')}" // TYPE_REFERENCE
-            0x02 -> "?0x${data.toUInt().toString(16).padStart(8, '0')}" // TYPE_ATTRIBUTE
             0x04 -> java.lang.Float.intBitsToFloat(data).toString() // TYPE_FLOAT
             0x05 -> decodeDimension(data) // TYPE_DIMENSION
-            0x06 -> "${(data ushr 8) / 256f}%" // TYPE_FRACTION
+            0x06 -> "${decodeComplexFloat(data) * 100f}%" // TYPE_FRACTION
             0x10 -> data.toString() // TYPE_INT_DEC
             0x11 -> "0x${data.toUInt().toString(16)}" // TYPE_INT_HEX
             0x12 -> (data != 0).toString() // TYPE_INT_BOOLEAN
@@ -306,20 +354,42 @@ object BinaryXmlDecoder {
         }
     }
 
+    private fun decodeComplexFloat(data: Int): Float {
+        val mantissa = (data shr 8).toFloat()
+        return when ((data shr 4) and 0x3) {
+            0 -> mantissa / 256f
+            1 -> mantissa / 32768f
+            2 -> mantissa / 8388608f
+            else -> mantissa / 2147483648f
+        }
+    }
+
     private fun decodeDimension(data: Int): String {
         val units = arrayOf("px", "dp", "sp", "pt", "in", "mm")
         val unitIdx = data and 0x0F
         val unit = units.getOrElse(unitIdx) { "dp" }
-        val mantissa = (data shr 8).toFloat()
-        return "${mantissa.toInt()}$unit"
+        val value = decodeComplexFloat(data)
+        val asInt = value.toInt()
+        val formatted = if (value == asInt.toFloat()) asInt.toString() else value.toString()
+        return "$formatted$unit"
     }
 
     private fun escapeXml(input: String): String {
-        return input
-            .replace("&", "&amp;")
-            .replace("<", "&lt;")
-            .replace(">", "&gt;")
-            .replace("\"", "&quot;")
+        val filtered = buildString(input.length) {
+            for (ch in input) {
+                val code = ch.code
+                if (code == 0x9 || code == 0xA || code == 0xD || code >= 0x20) {
+                    when (ch) {
+                        '&' -> append("&amp;")
+                        '<' -> append("&lt;")
+                        '>' -> append("&gt;")
+                        '"' -> append("&quot;")
+                        else -> append(ch)
+                    }
+                }
+            }
+        }
+        return filtered
     }
 
     fun extractManifestSummary(xml: String): ApkManifestSummary {

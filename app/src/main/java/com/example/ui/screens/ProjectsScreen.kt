@@ -236,7 +236,7 @@ private fun HeroWorkbenchCard(
                     color = Color.White
                 )
                 Text(
-                    text = "Decompile archives, patch binary XML & Smali, re-sign v1 RSA-2048, and package App Bundles.",
+                    text = "Decompile archives, patch binary XML & Smali, re-sign v1+v2 RSA-2048, and package App Bundles.",
                     style = MaterialTheme.typography.bodySmall,
                     color = Color(0xFFCBD5E1)
                 )
@@ -376,6 +376,21 @@ private fun ActiveWorkspaceSummaryCard(
                 StatPill("Entries", "${workspace.entries.size}", Modifier.weight(1f))
                 StatPill("DEX Classes", "${workspace.dexClasses.size}", Modifier.weight(1f))
                 StatPill("Patched", "${workspace.modifiedCount}", Modifier.weight(1f))
+            }
+
+            AnimatedVisibility(visible = workspace.isSplitBaseOnly) {
+                Surface(
+                    color = MaterialTheme.colorScheme.errorContainer,
+                    shape = MaterialTheme.shapes.small,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        text = "Split APK detected (base.apk only). Standalone installs of Play Store split apps fail unless a full/universal APK is used.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onErrorContainer,
+                        modifier = Modifier.padding(10.dp)
+                    )
+                }
             }
 
             AnimatedVisibility(visible = workspace.modifiedCount > 0) {

@@ -9,6 +9,7 @@ import java.security.PrivateKey
 import java.security.Signature
 import java.security.cert.X509Certificate
 import java.text.SimpleDateFormat
+import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 import java.util.TimeZone
@@ -45,7 +46,7 @@ object Asn1DerBuilder {
         val serialDer = integer(serial)
         val sigAlgSeq = sequence(oid(OID_SHA256_WITH_RSA), nullDer())
         val nameDer = buildX500Name(commonName, organization, country)
-        val validityDer = sequence(utcTime(notBefore), utcTime(notAfter))
+        val validityDer = sequence(x509Time(notBefore), x509Time(notAfter))
         val spkiDer = keyPair.public.encoded
 
         val tbsCert = sequence(
@@ -141,11 +142,17 @@ object Asn1DerBuilder {
         return tlv(0x03, out)
     }
 
-    private fun utcTime(date: Date): ByteArray {
-        val sdf = SimpleDateFormat("yyMMddHHmmss'Z'", Locale.US).apply {
-            timeZone = TimeZone.getTimeZone("UTC")
+    private fun x509Time(date: Date): ByteArray {
+        val tz = TimeZone.getTimeZone("UTC")
+        val cal = Calendar.getInstance(tz, Locale.US).apply { time = date }
+        val year = cal.get(Calendar.YEAR)
+        return if (year >= 2050) {
+            val sdf = SimpleDateFormat("yyyyMMddHHmmss'Z'", Locale.US).apply { timeZone = tz }
+            tlv(0x18, sdf.format(date).toByteArray(StandardCharsets.US_ASCII))
+        } else {
+            val sdf = SimpleDateFormat("yyMMddHHmmss'Z'", Locale.US).apply { timeZone = tz }
+            tlv(0x17, sdf.format(date).toByteArray(StandardCharsets.US_ASCII))
         }
-        return tlv(0x17, sdf.format(date).toByteArray(StandardCharsets.US_ASCII))
     }
 
     private fun oid(parts: IntArray): ByteArray {

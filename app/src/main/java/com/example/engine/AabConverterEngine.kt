@@ -105,7 +105,14 @@ class AabConverterEngine(private val context: Context) {
                         val modifiedText = workspace.modifiedTextFiles[name]
                         val bytes = when {
                             modifiedBinary != null -> modifiedBinary
-                            modifiedText != null -> modifiedText.toByteArray(StandardCharsets.UTF_8)
+                            modifiedText != null -> {
+                                if (name.endsWith(".xml", ignoreCase = true)) {
+                                    val originalBytes = zip.getInputStream(ze).use { it.readBytes() }
+                                    BinaryXmlEncoder.encode(modifiedText, originalBytes)
+                                } else {
+                                    modifiedText.toByteArray(StandardCharsets.UTF_8)
+                                }
+                            }
                             else -> zip.getInputStream(ze).use { it.readBytes() }
                         }
                         writeEntry(zos, mappedPath, bytes, manifestDigests)
@@ -271,104 +278,112 @@ class AabConverterEngine(private val context: Context) {
         var copiedAssets = 0
 
         log("Extracting App Bundle modules (${aabInfo.modules.joinToString().ifEmpty { "base" }})...", 0.12f)
-        ZipOutputStream(FileOutputStream(outApk)).use { zos ->
-            ZipFile(sourceAab).use { zip ->
-                val allEntries = zip.entries().toList().sortedWith(
-                    compareBy<ZipEntry> { !it.name.startsWith("base/") }.thenBy { it.name }
-                )
+        val writer = AlignedApkWriter(outApk)
 
-                for (ze in allEntries) {
-                    if (ze.isDirectory) continue
-                    val path = ze.name
-                    if (path == "BundleConfig.pb" ||
-                        path.startsWith("META-INF/") ||
-                        path.startsWith("BUNDLE-METADATA/")
-                    ) {
-                        continue
+        ZipFile(sourceAab).use { zip ->
+            val allEntries = zip.entries().toList().sortedWith(
+                compareBy<ZipEntry> { !it.name.startsWith("base/") }.thenBy { it.name }
+            )
+
+            for (ze in allEntries) {
+                if (ze.isDirectory) continue
+                val path = ze.name
+                if (path == "BundleConfig.pb" ||
+                    path.startsWith("META-INF/") ||
+                    path.startsWith("BUNDLE-METADATA/")
+                ) {
+                    continue
+                }
+
+                val module = path.substringBefore('/', "")
+                val relPath = path.substringAfter('/', "")
+                if (relPath.isEmpty()) continue
+
+                val mappedApkPath: String? = when {
+                    relPath == "manifest/AndroidManifest.xml" && module == "base" -> "AndroidManifest.xml"
+                    relPath == "manifest/AndroidManifest.xml" -> null
+                    relPath.startsWith("dex/") && relPath.endsWith(".dex") -> {
+                        copiedDex++
+                        val dexName = if (nextDexIndex == 1) "classes.dex" else "classes${nextDexIndex}.dex"
+                        nextDexIndex++
+                        dexName
                     }
-
-                    val module = path.substringBefore('/', "")
-                    val relPath = path.substringAfter('/', "")
-                    if (relPath.isEmpty()) continue
-
-                    val mappedApkPath: String? = when {
-                        relPath == "manifest/AndroidManifest.xml" && module == "base" -> "AndroidManifest.xml"
-                        relPath == "manifest/AndroidManifest.xml" -> null
-                        relPath.startsWith("dex/") && relPath.endsWith(".dex") -> {
-                            copiedDex++
-                            val dexName = if (nextDexIndex == 1) "classes.dex" else "classes${nextDexIndex}.dex"
-                            nextDexIndex++
-                            dexName
-                        }
-                        relPath == "resources.pb" && module == "base" -> "resources.arsc"
-                        relPath == "resources.arsc" && module == "base" -> "resources.arsc"
-                        relPath.startsWith("res/") -> {
-                            copiedRes++
+                    relPath == "resources.pb" && module == "base" -> "resources.arsc"
+                    relPath == "resources.arsc" && module == "base" -> "resources.arsc"
+                    relPath.startsWith("res/") -> {
+                        copiedRes++
+                        relPath
+                    }
+                    relPath.startsWith("lib/") -> {
+                        val abi = relPath.removePrefix("lib/").substringBefore('/')
+                        if (selectedAbiFilter.isNullOrBlank() || abi == selectedAbiFilter) {
+                            copiedNative++
                             relPath
+                        } else {
+                            null
                         }
-                        relPath.startsWith("lib/") -> {
-                            val abi = relPath.removePrefix("lib/").substringBefore('/')
-                            if (selectedAbiFilter.isNullOrBlank() || abi == selectedAbiFilter) {
-                                copiedNative++
-                                relPath
-                            } else {
-                                null
-                            }
-                        }
-                        relPath.startsWith("assets/") -> {
-                            copiedAssets++
-                            relPath
-                        }
-                        relPath.startsWith("root/") -> relPath.removePrefix("root/")
-                        relPath.endsWith(".pb") -> null
-                        else -> relPath
                     }
-
-                    if (mappedApkPath != null && writtenPaths.add(mappedApkPath)) {
-                        val bytes = zip.getInputStream(ze).use { it.readBytes() }
-                        writeEntry(zos, mappedApkPath, bytes, manifestDigests)
+                    relPath.startsWith("assets/") -> {
+                        copiedAssets++
+                        relPath
                     }
+                    relPath.startsWith("root/") -> relPath.removePrefix("root/")
+                    relPath.endsWith(".pb") -> null
+                    else -> relPath
+                }
+
+                if (mappedApkPath != null && writtenPaths.add(mappedApkPath)) {
+                    val bytes = zip.getInputStream(ze).use { it.readBytes() }
+                    val isArsc = mappedApkPath == "resources.arsc"
+                    val isStoredSo = mappedApkPath.endsWith(".so", ignoreCase = true) && ze.method == ZipEntry.STORED
+                    val forceStored = isArsc || ze.method == ZipEntry.STORED
+                    val alignment = when {
+                        isStoredSo -> 16384
+                        isArsc || forceStored -> 4
+                        else -> 1
+                    }
+                    writer.writeEntry(mappedApkPath, bytes, forceStored = forceStored, alignment = alignment)
+                    manifestDigests[mappedApkPath] = Asn1DerBuilder.sha256Base64(bytes)
                 }
             }
+        }
 
-            log("Packaged $copiedDex DEX, $copiedRes res, $copiedNative native libs, $copiedAssets assets.", 0.65f)
-            if (aabInfo.hasResourcesPb) {
-                log("Mapped base/resources.pb -> resources.arsc inside APK container.", 0.72f)
+        log("Packaged $copiedDex DEX, $copiedRes res, $copiedNative native libs, $copiedAssets assets.", 0.65f)
+        if (aabInfo.hasResourcesPb) {
+            log("Mapped base/resources.pb -> resources.arsc (uncompressed & 4-byte aligned).", 0.72f)
+        }
+
+        if (signApk && signingProfile != null) {
+            log("Signing universal APK with '${signingProfile.alias}' (v1 + v2 SHA256withRSA)...", 0.85f)
+            val ks = KeyStore.getInstance("PKCS12")
+            FileInputStream(signingProfile.keystoreFilePath).use { fis ->
+                ks.load(fis, signingProfile.storePassword.toCharArray())
             }
+            val key = ks.getKey(signingProfile.alias, signingProfile.keyPassword.toCharArray()) as PrivateKey
+            val cert = ks.getCertificate(signingProfile.alias) as X509Certificate
 
-            if (signApk && signingProfile != null) {
-                log("Signing universal APK with '${signingProfile.alias}' (SHA256withRSA)...", 0.85f)
-                val ks = KeyStore.getInstance("PKCS12")
-                FileInputStream(signingProfile.keystoreFilePath).use { fis ->
-                    ks.load(fis, signingProfile.storePassword.toCharArray())
-                }
-                val key = ks.getKey(signingProfile.alias, signingProfile.keyPassword.toCharArray()) as PrivateKey
-                val cert = ks.getCertificate(signingProfile.alias) as X509Certificate
-
-                val mfSb = StringBuilder("Manifest-Version: 1.0\r\nCreated-By: Raizan Apk Editor (AAB2APK)\r\n\r\n")
-                manifestDigests.forEach { (p, d) ->
-                    mfSb.append("Name: $p\r\nSHA-256-Digest: $d\r\n\r\n")
-                }
-                val mfBytes = mfSb.toString().toByteArray(StandardCharsets.UTF_8)
-                zos.putNextEntry(ZipEntry("META-INF/MANIFEST.MF"))
-                zos.write(mfBytes)
-                zos.closeEntry()
-
-                val sfSb = StringBuilder("Signature-Version: 1.0\r\nSHA-256-Digest-Manifest: ${Asn1DerBuilder.sha256Base64(mfBytes)}\r\n\r\n")
-                manifestDigests.forEach { (p, d) ->
-                    val section = "Name: $p\r\nSHA-256-Digest: $d\r\n\r\n"
-                    sfSb.append("Name: $p\r\nSHA-256-Digest: ${Asn1DerBuilder.sha256Base64(section.toByteArray(StandardCharsets.UTF_8))}\r\n\r\n")
-                }
-                val sfBytes = sfSb.toString().toByteArray(StandardCharsets.UTF_8)
-                zos.putNextEntry(ZipEntry("META-INF/CERT.SF"))
-                zos.write(sfBytes)
-                zos.closeEntry()
-
-                val pkcs7 = Asn1DerBuilder.buildPkcs7SignedData(cert, key, sfBytes)
-                zos.putNextEntry(ZipEntry("META-INF/CERT.RSA"))
-                zos.write(pkcs7)
-                zos.closeEntry()
+            val mfSb = StringBuilder("Manifest-Version: 1.0\r\nCreated-By: Raizan Apk Editor (AAB2APK)\r\n\r\n")
+            manifestDigests.forEach { (p, d) ->
+                mfSb.append("Name: $p\r\nSHA-256-Digest: $d\r\n\r\n")
             }
+            val mfBytes = mfSb.toString().toByteArray(StandardCharsets.UTF_8)
+            writer.writeEntry("META-INF/MANIFEST.MF", mfBytes, forceStored = false, alignment = 1)
+
+            val sfSb = StringBuilder(
+                "Signature-Version: 1.0\r\nX-Android-APK-Signed: 2\r\nSHA-256-Digest-Manifest: ${Asn1DerBuilder.sha256Base64(mfBytes)}\r\n\r\n"
+            )
+            manifestDigests.forEach { (p, d) ->
+                val section = "Name: $p\r\nSHA-256-Digest: $d\r\n\r\n"
+                sfSb.append("Name: $p\r\nSHA-256-Digest: ${Asn1DerBuilder.sha256Base64(section.toByteArray(StandardCharsets.UTF_8))}\r\n\r\n")
+            }
+            val sfBytes = sfSb.toString().toByteArray(StandardCharsets.UTF_8)
+            writer.writeEntry("META-INF/CERT.SF", sfBytes, forceStored = false, alignment = 1)
+
+            val pkcs7 = Asn1DerBuilder.buildPkcs7SignedData(cert, key, sfBytes)
+            writer.writeEntry("META-INF/CERT.RSA", pkcs7, forceStored = false, alignment = 1)
+            writer.finish(cert, key)
+        } else {
+            writer.finish(null, null)
         }
 
         log("Converted APK ready (${outApk.length() / 1024} KB): ${outApk.name}", 1.0f)

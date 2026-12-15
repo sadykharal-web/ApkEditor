@@ -107,6 +107,7 @@ class ApkParserEngine(private val context: Context) {
                 1L
             }
 
+            val splitCount = appInfo.splitSourceDirs?.size ?: 0
             apps.add(
                 InstalledAppInfo(
                     appName = label,
@@ -115,7 +116,8 @@ class ApkParserEngine(private val context: Context) {
                     versionCode = verCode,
                     apkPath = sourceDir,
                     apkSizeBytes = apkFile.length(),
-                    isSystemApp = isSystem
+                    isSystemApp = isSystem,
+                    splitCount = splitCount
                 )
             )
         }
@@ -131,10 +133,15 @@ class ApkParserEngine(private val context: Context) {
         val targetApk = File(projectDir, "source.apk")
         sourceApk.copyTo(targetApk, overwrite = true)
         val safeName = app.appName.replace(Regex("[^a-zA-Z0-9._-]"), "_")
-        inspectApkFile(targetApk, id, "$safeName.apk")
+        inspectApkFile(targetApk, id, "$safeName.apk", forceSplitWarning = app.splitCount > 0)
     }
 
-    suspend fun inspectApkFile(apkFile: File, workspaceId: String, displayName: String): ApkProjectWorkspace =
+    suspend fun inspectApkFile(
+        apkFile: File,
+        workspaceId: String,
+        displayName: String,
+        forceSplitWarning: Boolean = false
+    ): ApkProjectWorkspace =
         withContext(Dispatchers.IO) {
             require(apkFile.exists() && apkFile.length() > 0) { "APK file is empty or missing." }
 
@@ -227,6 +234,9 @@ class ApkParserEngine(private val context: Context) {
                     .thenBy { it.readableName }
             )
 
+            val isSplitManifest = manifestXml.contains("isSplitRequired=\"true\"", ignoreCase = true) ||
+                manifestXml.contains("requiredSplitTypes=", ignoreCase = true)
+
             ApkProjectWorkspace(
                 id = workspaceId,
                 name = displayName,
@@ -236,7 +246,8 @@ class ApkParserEngine(private val context: Context) {
                 manifestSummary = manifestSummary,
                 dexFiles = dexFiles.sorted(),
                 dexClasses = sortedClasses,
-                signatureInfo = signatureInfo
+                signatureInfo = signatureInfo,
+                isSplitBaseOnly = forceSplitWarning || isSplitManifest
             )
         }
 

@@ -15,13 +15,14 @@ import java.security.KeyStore
 import java.security.PrivateKey
 import java.security.cert.CertificateFactory
 import java.security.cert.X509Certificate
+import java.util.Date
 import java.util.UUID
 import java.util.zip.ZipEntry
 import java.util.zip.ZipFile
-import java.util.zip.ZipOutputStream
 
 /**
- * Manages RSA-2048 PKCS12 Keystore profiles and performs APK rebuilding + JAR v1 SHA-256 signing.
+ * Manages RSA-2048 PKCS12 Keystore profiles and performs APK rebuilding + alignment +
+ * JAR v1 & APK Signature Scheme v2 SHA-256 signing.
  */
 class ApkSignerEngine(private val context: Context) {
 
@@ -35,7 +36,17 @@ class ApkSignerEngine(private val context: Context) {
         val debugFile = File(keystoresDir, "raizan_debug.p12")
         val alias = "raizan_debug"
         val pass = "raizan2026"
-        if (!debugFile.exists()) {
+        val needsRegen = if (!debugFile.exists()) {
+            true
+        } else {
+            runCatching {
+                val ks = KeyStore.getInstance("PKCS12")
+                FileInputStream(debugFile).use { ks.load(it, pass.toCharArray()) }
+                val cert = ks.getCertificate(alias) as? X509Certificate
+                cert == null || cert.notAfter.before(Date(System.currentTimeMillis() + 86_400_000L))
+            }.getOrDefault(true)
+        }
+        if (needsRegen) {
             generatePkcs12Keystore(
                 targetFile = debugFile,
                 alias = alias,
@@ -115,87 +126,93 @@ class ApkSignerEngine(private val context: Context) {
 
         val manifestEntries = linkedMapOf<String, String>() // path -> SHA-256 base64
 
-        log("Packaging APK entries and stripping stale META-INF...", 0.3f)
-        ZipOutputStream(FileOutputStream(outApk)).use { zos ->
-            ZipFile(sourceFile).use { zip ->
-                val entries = zip.entries()
-                while (entries.hasMoreElements()) {
-                    val ze = entries.nextElement()
-                    val name = ze.name
-                    if (ze.isDirectory || isSignatureFile(name)) continue
+        log("Packaging aligned APK entries & compiling binary XML patches...", 0.3f)
+        val writer = AlignedApkWriter(outApk)
 
-                    val modifiedBinary = workspace.modifiedBinaryFiles[name]
-                    val modifiedText = workspace.modifiedTextFiles[name]
-                    val bytes = when {
-                        modifiedBinary != null -> {
-                            log("Applying patched native binary: $name", 0.45f)
-                            modifiedBinary
-                        }
-                        modifiedText != null -> {
-                            log("Applying modified XML/text patch: $name", 0.45f)
+        ZipFile(sourceFile).use { zip ->
+            val entries = zip.entries()
+            while (entries.hasMoreElements()) {
+                val ze = entries.nextElement()
+                val name = ze.name
+                if (ze.isDirectory || isSignatureFile(name)) continue
+
+                val modifiedBinary = workspace.modifiedBinaryFiles[name]
+                val modifiedText = workspace.modifiedTextFiles[name]
+                val bytes = when {
+                    modifiedBinary != null -> {
+                        log("Applying patched native binary: $name", 0.45f)
+                        modifiedBinary
+                    }
+                    modifiedText != null -> {
+                        if (name.endsWith(".xml", ignoreCase = true)) {
+                            log("Compiling Binary AXML patch: $name", 0.45f)
+                            val originalBytes = zip.getInputStream(ze).use { it.readBytes() }
+                            BinaryXmlEncoder.encode(modifiedText, originalBytes)
+                        } else {
+                            log("Applying modified text patch: $name", 0.45f)
                             modifiedText.toByteArray(StandardCharsets.UTF_8)
                         }
-                        else -> zip.getInputStream(ze).use { it.readBytes() }
                     }
-
-                    val outEntry = ZipEntry(name)
-                    zos.putNextEntry(outEntry)
-                    zos.write(bytes)
-                    zos.closeEntry()
-
-                    manifestEntries[name] = Asn1DerBuilder.sha256Base64(bytes)
+                    else -> zip.getInputStream(ze).use { it.readBytes() }
                 }
-            }
 
-            // Include modified Smali patches as workspace metadata bundle if present
-            workspace.modifiedSmaliMethods.forEach { (methodKey, smaliBody) ->
-                val patchPath = "assets/raizan_smali_patches/${methodKey.replace(Regex("[^a-zA-Z0-9._-]"), "_")}.smali"
-                val patchBytes = smaliBody.toByteArray(StandardCharsets.UTF_8)
-                zos.putNextEntry(ZipEntry(patchPath))
-                zos.write(patchBytes)
-                zos.closeEntry()
-                manifestEntries[patchPath] = Asn1DerBuilder.sha256Base64(patchBytes)
-                log("Embedded Smali patch artifact: $patchPath", 0.58f)
-            }
+                val isArsc = name == "resources.arsc"
+                val isStoredSo = name.endsWith(".so", ignoreCase = true) && ze.method == ZipEntry.STORED
+                val forceStored = isArsc || ze.method == ZipEntry.STORED
+                val alignment = when {
+                    isStoredSo -> 16384
+                    isArsc || forceStored -> 4
+                    else -> 1
+                }
 
-            log("Computing SHA-256 digests for ${manifestEntries.size} archive entries...", 0.72f)
-            val manifestSb = StringBuilder()
-            manifestSb.append("Manifest-Version: 1.0\r\n")
-            manifestSb.append("Created-By: Raizan Apk Editor (SHA-256 Signer)\r\n\r\n")
-            for ((name, digest) in manifestEntries) {
-                manifestSb.append("Name: ").append(name).append("\r\n")
-                manifestSb.append("SHA-256-Digest: ").append(digest).append("\r\n\r\n")
+                writer.writeEntry(name, bytes, forceStored = forceStored, alignment = alignment)
+                manifestEntries[name] = Asn1DerBuilder.sha256Base64(bytes)
             }
-            val manifestBytes = manifestSb.toString().toByteArray(StandardCharsets.UTF_8)
-            zos.putNextEntry(ZipEntry("META-INF/MANIFEST.MF"))
-            zos.write(manifestBytes)
-            zos.closeEntry()
-
-            log("Generating META-INF/CERT.SF signature file...", 0.82f)
-            val manifestDigest = Asn1DerBuilder.sha256Base64(manifestBytes)
-            val sfSb = StringBuilder()
-            sfSb.append("Signature-Version: 1.0\r\n")
-            sfSb.append("Created-By: Raizan Apk Editor\r\n")
-            sfSb.append("SHA-256-Digest-Manifest: ").append(manifestDigest).append("\r\n\r\n")
-            for ((name, _) in manifestEntries) {
-                val entryHeader = "Name: $name\r\nSHA-256-Digest: ${manifestEntries[name]}\r\n\r\n"
-                val sectionDigest = Asn1DerBuilder.sha256Base64(entryHeader.toByteArray(StandardCharsets.UTF_8))
-                sfSb.append("Name: ").append(name).append("\r\n")
-                sfSb.append("SHA-256-Digest: ").append(sectionDigest).append("\r\n\r\n")
-            }
-            val sfBytes = sfSb.toString().toByteArray(StandardCharsets.UTF_8)
-            zos.putNextEntry(ZipEntry("META-INF/CERT.SF"))
-            zos.write(sfBytes)
-            zos.closeEntry()
-
-            log("Signing CERT.SF with RSA-2048 -> META-INF/CERT.RSA...", 0.92f)
-            val pkcs7Bytes = Asn1DerBuilder.buildPkcs7SignedData(cert, privateKey, sfBytes)
-            zos.putNextEntry(ZipEntry("META-INF/CERT.RSA"))
-            zos.write(pkcs7Bytes)
-            zos.closeEntry()
         }
 
-        log("Signed APK written (${outApk.length() / 1024} KB): ${outApk.name}", 1.0f)
+        // Include modified Smali patches as workspace metadata bundle if present
+        workspace.modifiedSmaliMethods.forEach { (methodKey, smaliBody) ->
+            val patchPath = "assets/raizan_smali_patches/${methodKey.replace(Regex("[^a-zA-Z0-9._-]"), "_")}.smali"
+            val patchBytes = smaliBody.toByteArray(StandardCharsets.UTF_8)
+            writer.writeEntry(patchPath, patchBytes, forceStored = false, alignment = 1)
+            manifestEntries[patchPath] = Asn1DerBuilder.sha256Base64(patchBytes)
+            log("Embedded Smali patch artifact: $patchPath", 0.58f)
+        }
+
+        log("Computing SHA-256 digests for ${manifestEntries.size} archive entries...", 0.70f)
+        val manifestSb = StringBuilder()
+        manifestSb.append("Manifest-Version: 1.0\r\n")
+        manifestSb.append("Created-By: Raizan Apk Editor (SHA-256 Signer)\r\n\r\n")
+        for ((name, digest) in manifestEntries) {
+            manifestSb.append("Name: ").append(name).append("\r\n")
+            manifestSb.append("SHA-256-Digest: ").append(digest).append("\r\n\r\n")
+        }
+        val manifestBytes = manifestSb.toString().toByteArray(StandardCharsets.UTF_8)
+        writer.writeEntry("META-INF/MANIFEST.MF", manifestBytes, forceStored = false, alignment = 1)
+
+        log("Generating META-INF/CERT.SF & v1 RSA-2048 signature...", 0.80f)
+        val manifestDigest = Asn1DerBuilder.sha256Base64(manifestBytes)
+        val sfSb = StringBuilder()
+        sfSb.append("Signature-Version: 1.0\r\n")
+        sfSb.append("Created-By: Raizan Apk Editor\r\n")
+        sfSb.append("X-Android-APK-Signed: 2\r\n")
+        sfSb.append("SHA-256-Digest-Manifest: ").append(manifestDigest).append("\r\n\r\n")
+        for ((name, _) in manifestEntries) {
+            val entryHeader = "Name: $name\r\nSHA-256-Digest: ${manifestEntries[name]}\r\n\r\n"
+            val sectionDigest = Asn1DerBuilder.sha256Base64(entryHeader.toByteArray(StandardCharsets.UTF_8))
+            sfSb.append("Name: ").append(name).append("\r\n")
+            sfSb.append("SHA-256-Digest: ").append(sectionDigest).append("\r\n\r\n")
+        }
+        val sfBytes = sfSb.toString().toByteArray(StandardCharsets.UTF_8)
+        writer.writeEntry("META-INF/CERT.SF", sfBytes, forceStored = false, alignment = 1)
+
+        val pkcs7Bytes = Asn1DerBuilder.buildPkcs7SignedData(cert, privateKey, sfBytes)
+        writer.writeEntry("META-INF/CERT.RSA", pkcs7Bytes, forceStored = false, alignment = 1)
+
+        log("Writing APK Signature Scheme v2 block (APK Sig Block 42)...", 0.92f)
+        writer.finish(cert, privateKey)
+
+        log("Signed v1+v2 APK written (${outApk.length() / 1024} KB): ${outApk.name}", 1.0f)
         outApk to logs
     }
 
