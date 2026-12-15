@@ -687,7 +687,7 @@ class RaizanViewModel(application: Application) : AndroidViewModel(application) 
             } catch (e: Exception) {
                 Log.e("RaizanAi", "AI inspection failed", e)
                 _aiInspectState.value = AiInspectUiState.Error(
-                    e.localizedMessage ?: "AI inspection failed."
+                    formatAiError(e, "AI inspection failed.")
                 )
             }
         }
@@ -840,9 +840,18 @@ class RaizanViewModel(application: Application) : AndroidViewModel(application) 
             } catch (e: Exception) {
                 Log.e("RaizanAi", "AI edit failed", e)
                 _aiEditState.value = AiEditUiState.Error(
-                    e.localizedMessage ?: "AI edit request failed."
+                    formatAiError(e, "AI edit request failed.")
                 )
             }
+        }
+    }
+
+    private fun formatAiError(e: Exception, fallback: String): String {
+        val raw = e.localizedMessage?.takeIf { it.isNotBlank() } ?: fallback
+        return if (raw.contains("App Check", ignoreCase = true) || raw.contains("token is invalid", ignoreCase = true)) {
+            "$raw\n\nSideloaded Debug APKs outside AI Studio generate an unregistered debug token. Use AI Studio's emulator or a Release APK (reCAPTCHA Enterprise)."
+        } else {
+            raw
         }
     }
 
