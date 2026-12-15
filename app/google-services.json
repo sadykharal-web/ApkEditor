@@ -1,0 +1,169 @@
+{
+  "project_info": {
+    "project_number": "80487058363",
+    "project_id": "gen-lang-client-0910517544",
+    "storage_bucket": "gen-lang-client-0910517544.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:80487058363:android:af967f5256f230ec5c929e",
+        "android_client_info": {
+          "package_name": "com.raizan.apk.editor"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "80487058363-2aun2d4ov5mju4oq1paijcmtqj53t12o.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.raizan.apk.editor",
+            "certificate_hash": "3ba080def143b8bed998faf2c2de379d0f36f2fc"
+          }
+        },
+        {
+          "client_id": "80487058363-sk7ubq4uptielfrsiegju88jc1p0ct2q.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyBnvNYb_dKTtQvWOGUFjEevKnHs6fqJmBo"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "80487058363-sk7ubq4uptielfrsiegju88jc1p0ct2q.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
+    },
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:80487058363:android:9d10a97ba5e81eaa5c929e",
+        "android_client_info": {
+          "package_name": "com.raizan.city.school"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "80487058363-3j2rijprh6t374jd2pt1diehorjqoj4t.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.raizan.city.school",
+            "certificate_hash": "5ee74fef61d76f1a34426af815f5e0f014338b85"
+          }
+        },
+        {
+          "client_id": "80487058363-a3ql49lipo4oq8rlhosd7446l87mng7h.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.raizan.city.school",
+            "certificate_hash": "fe47c0f0f4d8233d129c2462f9e2841024081d6f"
+          }
+        },
+        {
+          "client_id": "80487058363-jrtag2r5sjcii58tv6itofef6jlpcun7.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.raizan.city.school",
+            "certificate_hash": "1b8a4b4db8ee846ee39ca301bb4592f48ae6321c"
+          }
+        },
+        {
+          "client_id": "80487058363-nc02jocsgbe5407v3pt6mdklhq4ujhq7.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.raizan.city.school",
+            "certificate_hash": "a61744d1a66eb0c057b3278ba5f0909e415a66f9"
+          }
+        },
+        {
+          "client_id": "80487058363-sk7ubq4uptielfrsiegju88jc1p0ct2q.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyBnvNYb_dKTtQvWOGUFjEevKnHs6fqJmBo"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "80487058363-sk7ubq4uptielfrsiegju88jc1p0ct2q.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
+    },
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:80487058363:android:b4651f2d1bd74f285c929e",
+        "android_client_info": {
+          "package_name": "com.raizan.family.events"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "80487058363-35f4plbhiljd26iok8t0k0mq0rv4ict4.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.raizan.family.events",
+            "certificate_hash": "62696c54e4475a649085cda3e61ffeb4d9e7e475"
+          }
+        },
+        {
+          "client_id": "80487058363-3j94is6l0il7jbklo95c1ugn9p4ecmf7.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.raizan.family.events",
+            "certificate_hash": "feb0bfa0b6d3d53374a7642bdfd10ed5b36e697b"
+          }
+        },
+        {
+          "client_id": "80487058363-7njg3ndhnc8vq2ankvqns232fn8m6s4b.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.raizan.family.events",
+            "certificate_hash": "46a54778559115551cb7544f3eb34768ea072584"
+          }
+        },
+        {
+          "client_id": "80487058363-al4msgn09871gvmjm7as1if4md9asumj.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.raizan.family.events",
+            "certificate_hash": "38beeb2003222693a0d024d115da67f8856c3c23"
+          }
+        },
+        {
+          "client_id": "80487058363-sk7ubq4uptielfrsiegju88jc1p0ct2q.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyBnvNYb_dKTtQvWOGUFjEevKnHs6fqJmBo"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "80487058363-sk7ubq4uptielfrsiegju88jc1p0ct2q.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
