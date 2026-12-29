@@ -659,7 +659,7 @@ object BinaryXmlEncoder {
                             val resId = if (attrNameIdx in resourceIds.indices) resourceIds[attrNameIdx] else 0
                             val resolvedName = rawAttrName.ifEmpty {
                                 if (resId != 0) {
-                                    BinaryXmlDecoder.COMMON_ANDROID_ATTRS[resId]
+                                    BinaryXmlDecoder.lookupAttrNameById(resId)
                                         ?: "attr_${resId.toUInt().toString(16)}"
                                 } else ""
                             }

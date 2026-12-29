@@ -269,7 +269,7 @@ object ApkSigningBlockV2 {
             )
         )
         val signers = lenPrefixed(signerBlock)
-        val v2SchemeValue = lenPrefixed(signers)
+        val v2SchemeValue = signers
 
         // ID-value pair: uint64 pairSize + uint32 id + value
         val pairSize = 4L + v2SchemeValue.size.toLong()

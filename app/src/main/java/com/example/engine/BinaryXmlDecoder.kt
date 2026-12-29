@@ -25,58 +25,87 @@ object BinaryXmlDecoder {
         0x01010001 to "label",
         0x01010002 to "icon",
         0x01010003 to "name",
+        0x01010006 to "permission",
+        0x01010009 to "protectionLevel",
+        0x0101000b to "sharedUserId",
         0x0101000e to "enabled",
         0x0101000f to "debuggable",
         0x01010010 to "exported",
-        0x0101001e to "launchMode",
-        0x0101001f to "screenOrientation",
-        0x01010024 to "configChanges",
-        0x01010025 to "permission",
+        0x01010011 to "process",
+        0x01010012 to "taskAffinity",
+        0x01010016 to "stateNotNeeded",
+        0x01010018 to "authorities",
+        0x0101001a to "initOrder",
+        0x0101001b to "grantUriPermissions",
+        0x0101001c to "priority",
+        0x0101001d to "launchMode",
+        0x0101001e to "screenOrientation",
+        0x0101001f to "configChanges",
+        0x01010024 to "value",
+        0x01010025 to "resource",
+        0x01010027 to "scheme",
+        0x01010028 to "host",
+        0x0101002a to "path",
         0x0101020c to "minSdkVersion",
         0x0101021b to "versionCode",
         0x0101021c to "versionName",
-        0x0101026b to "allowBackup",
+        0x0101022b to "windowSoftInputMode",
         0x01010270 to "targetSdkVersion",
         0x01010271 to "maxSdkVersion",
+        0x01010280 to "allowBackup",
+        0x0101028e to "required",
+        0x010102b7 to "installLocation",
+        0x010102d3 to "hardwareAccelerated",
+        0x0101035a to "largeHeap",
         0x010103af to "supportsRtl",
-        0x010103f2 to "usesCleartextTraffic",
-        0x010104e3 to "roundIcon",
-        0x01010573 to "compileSdkVersion"
+        0x010104ea to "extractNativeLibs",
+        0x010104eb to "fullBackupContent",
+        0x010104ec to "usesCleartextTraffic",
+        0x01010505 to "directBootAware",
+        0x01010527 to "networkSecurityConfig",
+        0x0101052c to "roundIcon",
+        0x01010572 to "compileSdkVersion",
+        0x01010573 to "compileSdkVersionCodename",
+        0x0101057a to "appComponentFactory",
+        0x01010603 to "requestLegacyExternalStorage",
+        0x0101063e to "dataExtractionRules"
     )
 
     private const val ANDROID_NS = "http://schemas.android.com/apk/res/android"
 
     private val runtimeAttrById: Map<Int, String> by lazy {
         val map = HashMap<Int, String>()
-        COMMON_ANDROID_ATTRS.forEach { (id, name) -> map[id] = name }
         runCatching {
             for (field in android.R.attr::class.java.fields) {
                 if (field.type == Int::class.javaPrimitiveType) {
                     val value = field.getInt(null)
-                    if (value in 0x01010000..0x0101FFFF && !map.containsKey(value)) {
-                        map[value] = field.name
+                    if (value in 0x01010000..0x0101FFFF) {
+                        map.putIfAbsent(value, field.name)
                     }
                 }
             }
         }
+        COMMON_ANDROID_ATTRS.forEach { (id, name) -> map.putIfAbsent(id, name) }
         map
     }
 
     internal val runtimeAttrByName: Map<String, Int> by lazy {
         val map = HashMap<String, Int>()
-        COMMON_ANDROID_ATTRS.forEach { (id, name) -> map[name] = id }
         runCatching {
             for (field in android.R.attr::class.java.fields) {
                 if (field.type == Int::class.javaPrimitiveType) {
                     val value = field.getInt(null)
-                    if (value in 0x01010000..0x0101FFFF && !map.containsKey(field.name)) {
-                        map[field.name] = value
+                    if (value in 0x01010000..0x0101FFFF) {
+                        map.putIfAbsent(field.name, value)
                     }
                 }
             }
         }
+        COMMON_ANDROID_ATTRS.forEach { (id, name) -> map.putIfAbsent(name, id) }
         map
     }
+
+    internal fun lookupAttrNameById(resId: Int): String? = runtimeAttrById[resId]
 
     fun decode(bytes: ByteArray): String {
         if (bytes.size < 8) return String(bytes, StandardCharsets.UTF_8)

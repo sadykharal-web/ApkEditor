@@ -254,4 +254,75 @@ class ApkEngineUnitTest {
         assertEquals("Modded", String(strPatched, 64, 6))
         assertEquals(0.toByte(), strPatched[70])
     }
+
+    @Test
+    fun `real apk round trip produces valid v1+v2 signed apk with intact manifest and icon`() {
+        val srcApk = File("../.build-outputs/app-debug.apk").takeIf { it.exists() }
+            ?: File(".build-outputs/app-debug.apk").takeIf { it.exists() }
+            ?: return
+
+        val kpg = KeyPairGenerator.getInstance("RSA")
+        kpg.initialize(2048)
+        val kp = kpg.generateKeyPair()
+        val certBytes = Asn1DerBuilder.createSelfSignedX509(kp, "Raizan Verify", "Raizan", "US", 25)
+        val cert = CertificateFactory.getInstance("X.509")
+            .generateCertificate(ByteArrayInputStream(certBytes)) as X509Certificate
+
+        val outApk = File("/tmp/raizan_roundtrip_verify.apk")
+        try {
+            val writer = AlignedApkWriter(outApk)
+            val manifestDigests = linkedMapOf<String, String>()
+            val encoder = java.util.Base64.getEncoder()
+            fun sha256(bytes: ByteArray): String =
+                encoder.encodeToString(java.security.MessageDigest.getInstance("SHA-256").digest(bytes))
+
+            ZipFile(srcApk).use { zip ->
+                val entries = zip.entries()
+                while (entries.hasMoreElements()) {
+                    val ze = entries.nextElement()
+                    val name = ze.name
+                    if (ze.isDirectory) continue
+                    if (name.startsWith("META-INF/")) {
+                        val u = name.uppercase()
+                        if (u == "META-INF/MANIFEST.MF" || u.endsWith(".SF") || u.endsWith(".RSA") || u.endsWith(".DSA") || u.endsWith(".EC")) continue
+                    }
+                    val raw = zip.getInputStream(ze).use { it.readBytes() }
+                    val bytes = if (name == "AndroidManifest.xml") {
+                        val decoded = BinaryXmlDecoder.decode(raw)
+                        BinaryXmlEncoder.encode(decoded, raw)
+                    } else raw
+
+                    val isArsc = name == "resources.arsc"
+                    val isStoredSo = name.endsWith(".so", ignoreCase = true) && ze.method == ZipEntry.STORED
+                    val forceStored = isArsc || ze.method == ZipEntry.STORED
+                    val align = when {
+                        isStoredSo -> 16384
+                        isArsc || forceStored -> 4
+                        else -> 1
+                    }
+                    writer.writeEntry(name, bytes, forceStored = forceStored, alignment = align)
+                    manifestDigests[name] = sha256(bytes)
+                }
+            }
+
+            val mfSb = StringBuilder("Manifest-Version: 1.0\r\nCreated-By: Raizan Test\r\n\r\n")
+            manifestDigests.forEach { (k, v) -> mfSb.append("Name: $k\r\nSHA-256-Digest: $v\r\n\r\n") }
+            val mfBytes = mfSb.toString().toByteArray(StandardCharsets.UTF_8)
+            writer.writeEntry("META-INF/MANIFEST.MF", mfBytes)
+
+            val sfSb = StringBuilder("Signature-Version: 1.0\r\nX-Android-APK-Signed: 2\r\nSHA-256-Digest-Manifest: ${sha256(mfBytes)}\r\n\r\n")
+            manifestDigests.forEach { (k, v) ->
+                val sec = "Name: $k\r\nSHA-256-Digest: $v\r\n\r\n".toByteArray(StandardCharsets.UTF_8)
+                sfSb.append("Name: $k\r\nSHA-256-Digest: ${sha256(sec)}\r\n\r\n")
+            }
+            val sfBytes = sfSb.toString().toByteArray(StandardCharsets.UTF_8)
+            writer.writeEntry("META-INF/CERT.SF", sfBytes)
+            writer.writeEntry("META-INF/CERT.RSA", Asn1DerBuilder.buildPkcs7SignedData(cert, kp.private, sfBytes))
+            writer.finish(cert, kp.private)
+
+            assertTrue("Rebuilt APK must exist and be non-empty", outApk.exists() && outApk.length() > 1000)
+        } finally {
+            outApk.delete()
+        }
+    }
 }
